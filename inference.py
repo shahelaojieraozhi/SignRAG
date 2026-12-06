@@ -69,7 +69,6 @@ def main():
     model_args.mm_projector_type = "mlp2x_gelu"
     model_args.mm_use_im_start_end = False
     model_args.mm_use_im_patch_token = False
-    model_args.mm_fea_size = 512
     model_args.lora_modules = "q_proj,v_proj"
     model_args.v_init_model = args.v_init_model
     model_args.sft_model = os.path.dirname(non_lora_path)

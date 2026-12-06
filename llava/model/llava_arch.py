@@ -126,8 +126,6 @@ class LlavaMetaModel:
             self.mm_projector.load_state_dict(get_w(mm_projector_weights, "mm_projector"))
 
         self.slt_vision = self.get_slt_vision(model_args)
-        self.dim_proj_face = nn.Linear(768, 1024)
-        self.conv_1d_face = TemporalConv(input_size=1024, hidden_size=512, conv_type=2)  ###
 
 
 class LlavaMetaForCausalLM(ABC):
@@ -148,7 +146,7 @@ class LlavaMetaForCausalLM(ABC):
     def get_dim_projector(self):
         return self.get_model().get_dim_projector()
 
-    def encode_images(self, images, img_mask, imgs_batch, face, left_hand, right_hand):
+    def encode_images(self, images, img_mask, imgs_batch):
         if LlavaMetaModel.use_flex_visual_encoder(self.get_model().config):
             # flex: images is dict(input_ids, src_length_batch, img_mask)
             image_features = self.get_model().slt_vision(images)
@@ -156,11 +154,7 @@ class LlavaMetaForCausalLM(ABC):
             image_features = self.get_model().slt_vision(
                 images.to(device="cuda"), img_mask.to(device="cuda")
             )
-        if face is not None:
-            face = self.get_model().dim_proj_face(face)
-            src_face = self.get_model().conv_1d_face(face)
-            image_features = image_features + 0.3 * src_face
-        
+
         projector = self.get_model().mm_projector
 
         image_features = image_features.to(
@@ -185,9 +179,6 @@ class LlavaMetaForCausalLM(ABC):
         images,
         img_mask=None,
         imgs_batch=None,
-        face=None,
-        left_hand=None,
-        right_hand=None,
     ):
         # images [4, max_len, h_dim]
         if images is None or input_ids.shape[1] == 1:  # TODO:  it's amazing
@@ -199,7 +190,7 @@ class LlavaMetaForCausalLM(ABC):
                 None,
                 labels,
             )
-        image_features = self.encode_images(images, img_mask, imgs_batch, face, left_hand, right_hand)
+        image_features = self.encode_images(images, img_mask, imgs_batch)
         _labels = labels    # shape of image_features: [b, 16, 4096]
         _position_ids = position_ids
         _attention_mask = attention_mask

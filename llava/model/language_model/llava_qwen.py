@@ -74,9 +74,6 @@ class LlavaQwen3ForCausalLM(Qwen3ForCausalLM, LlavaMetaForCausalLM):
         cd_alpha: Optional[torch.FloatTensor] = None,  # vcd
         img_mask: Optional[torch.LongTensor] = None,
         imgs_batch: Optional[torch.LongTensor] = None,
-        face: Optional[torch.LongTensor] = None,
-        left_hand: Optional[torch.LongTensor] = None,
-        right_hand: Optional[torch.LongTensor] = None,
         cache_position: Optional[torch.LongTensor] = None,  # <-- added: compatible with generate
         return_dict: Optional[bool] = None,
     ) -> Union[Tuple, CausalLMOutputWithPast]:
@@ -98,9 +95,6 @@ class LlavaQwen3ForCausalLM(Qwen3ForCausalLM, LlavaMetaForCausalLM):
                 images,
                 img_mask,
                 imgs_batch,
-                face,
-                left_hand,
-                right_hand,
             )
 
         return super().forward(
@@ -125,9 +119,6 @@ class LlavaQwen3ForCausalLM(Qwen3ForCausalLM, LlavaMetaForCausalLM):
         images: Optional[torch.Tensor] = None,
         img_mask: Optional[torch.Tensor] = None,
         imgs_batch: Optional[torch.Tensor] = None,
-        face: Optional[torch.LongTensor] = None,
-        left_hand: Optional[torch.LongTensor] = None,
-        right_hand: Optional[torch.LongTensor] = None,
         # logits_processor=CFGLogits,
         **kwargs,
     ) -> Union[GenerateOutput, torch.LongTensor]:
@@ -148,9 +139,6 @@ class LlavaQwen3ForCausalLM(Qwen3ForCausalLM, LlavaMetaForCausalLM):
                     images,
                     img_mask,
                     imgs_batch=imgs_batch,
-                    face=face,
-                    left_hand=left_hand,
-                    right_hand=right_hand,
                 )
             )
         else:

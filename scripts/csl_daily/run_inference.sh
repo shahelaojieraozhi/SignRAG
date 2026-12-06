@@ -1,8 +1,13 @@
 #!/usr/bin/env bash
+# Inference for SignRAG (CSL-Daily).
+# Adjust paths to your local/HF-downloaded assets.
 set -euo pipefail
 
-# Example inference script for SignRAG (CSL-Daily).
-# Adjust paths to your local/HF-downloaded assets.
+# This script lives in <repo>/scripts/csl_daily/, so the root is two levels up.
+# inference.py imports utils / data / llava as top-level modules, so it must run
+# from the repository root.
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+cd "$REPO_ROOT"
 
 export CUDA_VISIBLE_DEVICES=${CUDA_VISIBLE_DEVICES:-0,1,2,3}
 

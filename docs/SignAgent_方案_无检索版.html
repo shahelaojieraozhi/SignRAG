@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SignAgent 方案（无检索版）—— 基于基础模型的时序定位式手语智能体</title>
+<style>
+  :root {
+    --bg: #0f1117; --bg-soft: #161922; --bg-card: #1c202b; --border: #2a3040;
+    --fg: #e4e7ee; --fg-dim: #a0a7b8; --fg-faint: #6f7789;
+    --accent: #6ea8fe; --accent-soft: rgba(110,168,254,.12);
+    --green: #6ee7a8; --amber: #f5c26b; --red: #f58b8b; --purple: #c4a7f5;
+    --mono: "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #ffffff; --bg-soft: #f7f8fa; --bg-card: #ffffff; --border: #e3e6ec;
+      --fg: #1c1f27; --fg-dim: #5a6273; --fg-faint: #8a92a3;
+      --accent: #2563eb; --accent-soft: rgba(37,99,235,.09);
+      --green: #047857; --amber: #b45309; --red: #b91c1c; --purple: #7c3aed;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                 "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+    line-height: 1.75; font-size: 16px;
+  }
+  .wrap { max-width: 1000px; margin: 0 auto; padding: 56px 28px 120px; }
+  header.hero { border-bottom: 1px solid var(--border); padding-bottom: 32px; margin-bottom: 44px; }
+  .eyebrow { font-size: 12px; letter-spacing: .14em; text-transform: uppercase;
+             color: var(--fg-faint); font-weight: 600; margin-bottom: 14px; }
+  h1 { font-size: 32px; line-height: 1.3; margin: 0 0 16px; letter-spacing: -.01em; }
+  h1 .accent { color: var(--accent); }
+  .lede { font-size: 17px; color: var(--fg-dim); margin: 0; }
+  .meta { margin-top: 22px; font-size: 13px; color: var(--fg-faint); font-family: var(--mono); }
+  h2 { font-size: 23px; margin: 56px 0 18px; padding-bottom: 10px;
+       border-bottom: 1px solid var(--border); letter-spacing: -.01em; }
+  h2 .num { color: var(--accent); font-family: var(--mono); font-size: 15px;
+            margin-right: 10px; font-weight: 600; }
+  h3 { font-size: 17px; margin: 32px 0 12px; }
+  h4 { font-size: 15px; margin: 22px 0 8px; color: var(--fg-dim); font-weight: 600; }
+  p { margin: 0 0 14px; }
+  ul, ol { margin: 0 0 16px; padding-left: 24px; }
+  li { margin-bottom: 8px; }
+  strong { color: var(--fg); font-weight: 650; }
+  em { color: var(--fg-dim); font-style: normal; }
+  code { font-family: var(--mono); font-size: .875em; background: var(--bg-soft);
+         padding: 2px 6px; border-radius: 4px; border: 1px solid var(--border); color: var(--purple); }
+  pre { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 10px;
+        padding: 18px 20px; overflow-x: auto; margin: 0 0 18px; }
+  pre code { background: none; border: none; padding: 0; color: var(--fg);
+             font-size: 13px; line-height: 1.7; }
+  .card { background: var(--bg-card); border: 1px solid var(--border);
+          border-radius: 12px; padding: 22px 24px; margin: 20px 0; }
+  .card > :last-child { margin-bottom: 0; }
+  .card-title { font-size: 15px; font-weight: 650; margin: 0 0 12px;
+                display: flex; align-items: center; gap: 9px; }
+  .card-title::before { content: ""; width: 3px; height: 15px; background: var(--accent);
+                         border-radius: 2px; flex-shrink: 0; }
+  .callout { border-left: 3px solid var(--accent); background: var(--accent-soft);
+             padding: 16px 20px; border-radius: 0 10px 10px 0; margin: 22px 0; }
+  .callout > :last-child { margin-bottom: 0; }
+  .callout.warn { border-left-color: var(--amber); background: rgba(245,194,107,.09); }
+  .callout.good { border-left-color: var(--green); background: rgba(110,231,168,.08); }
+  .callout.bad  { border-left-color: var(--red);   background: rgba(245,139,139,.08); }
+  .callout p:first-child { margin-top: 0; }
+  .callout p:last-child { margin-bottom: 0; }
+  table { width: 100%; border-collapse: collapse; margin: 18px 0 22px; font-size: 14.5px;
+          border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+  th, td { padding: 11px 14px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { background: var(--bg-soft); font-weight: 650; font-size: 13px;
+       color: var(--fg-dim); letter-spacing: .02em; }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: var(--bg-soft); }
+  td code, th code { font-size: .85em; }
+  .flow { background: var(--bg-soft); border: 1px solid var(--border); border-radius: 10px;
+          padding: 22px; margin: 20px 0; overflow-x: auto; }
+  .flow pre { background: none; border: none; padding: 0; margin: 0; }
+  .flow code { font-size: 12.5px; line-height: 1.65; color: var(--fg); }
+  .tag { display: inline-block; font-size: 11.5px; font-family: var(--mono); padding: 2px 8px;
+         border-radius: 5px; border: 1px solid var(--border); background: var(--bg-soft);
+         color: var(--fg-dim); margin-right: 6px; white-space: nowrap; }
+  .tag.new  { color: var(--green); border-color: rgba(110,231,168,.35); background: rgba(110,231,168,.08); }
+  .tag.key  { color: var(--accent); border-color: rgba(110,168,254,.4);  background: var(--accent-soft); }
+  .tag.warn { color: var(--amber); border-color: rgba(245,194,107,.4);  background: rgba(245,194,107,.09); }
+  .tag.hot  { color: var(--red);   border-color: rgba(245,139,139,.4);  background: rgba(245,139,139,.08); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 20px 0; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 20px 0; }
+  @media (max-width: 720px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+  .stat { text-align: center; padding: 20px 12px; }
+  .stat .v { font-size: 26px; font-weight: 700; font-family: var(--mono); color: var(--accent); }
+  .stat .l { font-size: 12.5px; color: var(--fg-faint); margin-top: 5px; }
+  .phase { border-left: 2px solid var(--border); padding: 0 0 26px 24px; margin-left: 8px; position: relative; }
+  .phase:last-child { padding-bottom: 0; }
+  .phase::before { content: ""; position: absolute; left: -6px; top: 7px; width: 10px; height: 10px;
+                   border-radius: 50%; background: var(--bg); border: 2px solid var(--accent); }
+  .phase h3 { margin: 0 0 6px; font-size: 16px; }
+  .phase .when { font-size: 12.5px; color: var(--fg-faint); font-family: var(--mono); margin-bottom: 10px; }
+  .fileref { font-family: var(--mono); font-size: 13px; color: var(--accent);
+             background: var(--accent-soft); padding: 1px 6px; border-radius: 4px;
+             border: 1px solid rgba(110,168,254,.22); }
+  .cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 0; margin: 20px 0;
+         border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+  @media (max-width: 720px) { .cmp { grid-template-columns: 1fr; } }
+  .cmp > div { padding: 18px 22px; }
+  .cmp > div:first-child { border-right: 1px solid var(--border); background: var(--bg-soft); }
+  @media (max-width: 720px) { .cmp > div:first-child { border-right: none; border-bottom: 1px solid var(--border); } }
+  .cmp h5 { margin: 0 0 10px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase;
+            color: var(--fg-faint); font-weight: 650; }
+  .cmp .bad-h { color: var(--red); } .cmp .good-h { color: var(--green); }
+  .cmp ul { margin: 0; padding-left: 20px; font-size: 14.5px; }
+  footer { margin-top: 70px; padding-top: 26px; border-top: 1px solid var(--border);
+           font-size: 13px; color: var(--fg-faint); }
+  hr { border: none; border-top: 1px solid var(--border); margin: 40px 0; }
+  .small { font-size: 13.5px; color: var(--fg-dim); }
+  .kicker { font-size: 12px; font-family: var(--mono); color: var(--accent);
+            background: var(--accent-soft); padding: 3px 9px; border-radius: 5px;
+            display: inline-block; margin-bottom: 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <div class="eyebrow">研究方案 v2 · 纯基础模型路线（不使用检索）</div>
+  <h1>SignAgent：无需检索的<br><span class="accent">时序定位式</span>手语翻译智能体</h1>
+  <p class="lede">
+    完全基于 <code>scripts/csl_daily/</code> 下的 SFT + RFT 基础模型（Qwen3-8B + CoSign 骨骼编码器 + GRPO），不引入任何外部检索。
+    核心命题：手语翻译的智能体性不在于「查资料」，而在于<strong>「看懂哪一段、看懂了多少、看懂了吗」</strong> ——
+    把「整段视频 → 一句话」的<strong>单点翻译</strong>，升级为<strong>「定位 → 解析 → 校准」的自主过程</strong>。
+  </p>
+  <div class="meta">
+    基座：SignRAG 基础模型（SFT + RFT 两阶段）&nbsp;·&nbsp; 无检索 / 无外部知识库 &nbsp;·&nbsp;
+    数据：CSL-Daily（18,401 / 1,077 / 1,176）&nbsp;·&nbsp; 周期：约 3–4 个月
+  </div>
+</header>
+
+<div class="callout warn">
+  <p><strong>先说清代价：</strong>去掉检索意味着放弃「检索接地 / 反复读 / 污染鲁棒性」这条现成的、已被基线铺好的主线（它在上一版方案中是最强卖点）。
+  <strong>这条路线的风险更高，但收益是：</strong>你将进入一个<em>几乎无人涉足</em>的领域 —— 「<strong>自监督时序定位</strong> + <strong>视觉接地的不确定性估计</strong>」，
+  而这恰恰是你这套基座<strong>结构上真正具备</strong>的能力（下面 §1.3 会给出证明）。</p>
+  <p><strong>结论先行：这个方向能做，且比 RAG 版本更「硬核」，但必须把贡献点从「检索」迁移到「时序 + 不确定性」上。</strong></p>
+</div>
+
+<h2><span class="num">01</span>基线能力盘点（去掉检索后，还剩什么）</h2>
+
+<h3>1.1 基础模型的构成</h3>
+<p>以 <code>scripts/csl_daily/run_sft.sh</code> → <code>run_rft.sh</code> 为准，模型的全部能力来自这条链路：</p>
+
+<div class="flow">
+<pre><code>骨骼关键点 (T,133,3) → 77 关节
+  → CoSign1s（body/hand21×2/mouth_8/face 分部位 ST-GCN）→ (T,1024)
+  → TemporalConv[K3,P2,K3,P2] → sign_emb → mBART encoder → (T/4, 512)
+  → mm_projector(mlp2x_gelu) → (T/4, 4096)
+  → 拼接进 Qwen3-8B 的 &lt;image&gt; 位
+  → Qwen3-8B → 中文译文</code></pre>
+</div>
+
+<h3>1.2 两阶段训练提供了什么</h3>
+<table>
+  <thead><tr><th style="width:18%">阶段</th><th style="width:26%">配置</th><th>对「智能体」的可用遗产</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><strong>Stage 1 · SFT</strong></td>
+      <td>LoRA r=16 α=32 drop=0.3<br><code>--freeze_slt_vision False</code><br>bf16, 4 GPU</td>
+      <td><strong>视觉塔端到端可训练</strong> —— 这是时序定位与置信度头得以联合训练的前提</td>
+    </tr>
+    <tr>
+      <td><strong>Stage 2 · RFT</strong></td>
+      <td>GRPO, LoRA r=64 α=128<br>G=8, β=0.04, lr=1e-5<br>reward = BLEUavg + ROUGE-L</td>
+      <td><strong>成熟的 RL 训练脚手架</strong>：<code>VLMGRPOTrainer</code>、组内相对优势、DeepSpeed ZeRO-2、参考模型 KL —— <strong>换奖励即可换行为</strong></td>
+    </tr>
+  </tbody>
+</table>
+
+<h3>1.3 关键发现：这套基座<strong>结构上已经具备</strong>做智能体所需的三样东西</h3>
+
+<div class="card">
+  <div class="card-title">① 逐帧（而非逐句）的视觉 token —— 时序定位的物理基础</div>
+  <p>我逐层核算了时间维度的变化：</p>
+  <table style="margin-bottom:0">
+    <thead><tr><th>层</th><th>时间长度</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>原始关键点</td><td><code>T</code></td><td>CSL-Daily 约 30–120 帧</td></tr>
+      <tr><td>CoSign1s</td><td><code>T</code></td><td>ST-GCN <strong>时间核 = 1</strong>，只做空间池化，<strong>时间分辨率完全保留</strong></td></tr>
+      <tr><td>TemporalConv</td><td><code>T/2 → T/4</code></td><td>两级 stride-2 池化</td></tr>
+      <tr><td>mBART encoder</td><td><code>T/4</code></td><td>长度不变</td></tr>
+      <tr><td>→ LLM</td><td><code>T/4</code> 个视觉 token</td><td><strong>1 个视觉 token ≈ 4 帧原始动作</strong></td></tr>
+    </tbody>
+  </table>
+  <p style="margin-top:14px"><strong>推论：</strong>模型看到的<em>不是</em>「一句话的图像」，而是<strong>一条随时间展开的运动轨迹</strong>。
+  这与 RGB 视频 VLM 的「一堆帧 token」有本质区别 —— 它<strong>天然适合做时序定位</strong>，因为 token 顺序与时间严格对应。</p>
+</div>
+
+<div class="card">
+  <div class="card-title">② 多部位独立编码 —— 天然的「证据充分性」来源</div>
+  <p>CoSign1s 把骨架拆成 <strong>body(9) / left-hand(21) / right-hand(21) / mouth(8) / face(18)</strong> 五路独立 ST-GCN。</p>
+  <p>中文手语中，不同部位承载不同语言功能：<strong>手部</strong>承载词汇/动作，<strong>面部与口型</strong>承载语法与情绪修饰，
+  <strong>身体</strong>承载方位与整体姿态。</p>
+  <p><strong>推论：</strong>「这句话是否被理解」<strong>不是</strong>一个标量，而是<strong>按部位分解的向量</strong>。
+  例如「今天星期几」需要手部动作 + 口型；缺了口型就应当降置信度。
+  <strong>这为「多源证据一致性」提供了免费的结构化信号，无需额外标注。</strong></p>
+</div>
+
+<div class="card">
+  <div class="card-title">③ GRPO 脚手架 —— 换奖励即换行为</div>
+  <p><code>training/rft/trainer/grpo_trainer.py</code> 已实现：组内相对优势、参考模型 KL、DeepSpeed、多模态 log-prob 计算。
+  <strong>智能体的核心就是「奖励塑造」，而奖励函数是可插拔的</strong> —— 这意味着
+  <em>「让模型学会何时说「我不确定」」</em>这类行为，可以直接通过新增奖励项实现，无需重写训练循环。</p>
+</div>
+
+<h3>1.4 基础模型<strong>缺少</strong>什么（必须新建的）</h3>
+<table>
+  <thead><tr><th style="width:34%">缺失能力</th><th>为什么缺失</th><th>补齐方式</th></tr></thead>
+  <tbody>
+    <tr><td>时序定位输出格式</td><td>训练目标只有「整段→一句话」，没有任何时间边界监督</td><td>需要构造<strong>伪时序标注</strong>（§3.1），并改造 prompt 与 label</td></tr>
+    <tr><td>置信度 / 不确定性</td><td>纯 SFT + BLEU 奖励，只会「永远输出一个答案」</td><td>新增置信度头 + 不确定性奖励（§3.2、§3.3）</td></tr>
+    <tr><td>拒答能力</td><td>BLEU 奖励对空输出惩罚为 0，但从不奖励「正确的弃答」</td><td>构造负样本 + abstention 奖励</td></tr>
+    <tr><td>多轮/自修正结构</td><td>当前 <code>generate()</code> 是单次自回归，无动作轮次</td><td>扩展 prompt 协议 + 循环编排器（§3.4）</td></tr>
+  </tbody>
+</table>
+
+<h2><span class="num">02</span>重新定位论文：没有检索，故事讲什么？</h2>
+
+<div class="cmp">
+  <div>
+    <h5 class="bad-h">不能这样讲</h5>
+    <ul>
+      <li>「我们做了个手语聊天机器人」</li>
+      <li>「我们把 SFT 换成了 agent」</li>
+      <li>「我们让模型自己决定要不要检索」<br><span class="small">（已去掉检索）</span></li>
+      <li>「多轮对话手语翻译」<br><span class="small">（无对话数据支撑）</span></li>
+    </ul>
+  </div>
+  <div>
+    <h5 class="good-h">应该这样讲</h5>
+    <ul>
+      <li><strong>手语翻译的自监督时序定位</strong>：无需 gloss 标注，从翻译数据中自动导出「词↔时间区间」对齐</li>
+      <li><strong>视觉接地的不确定性估计</strong>：用多部位证据一致性作为<em>免费</em>的置信度来源</li>
+      <li><strong>选择性生成 / 校准拒答</strong>：让模型知道什么时候不该翻译</li>
+    </ul>
+  </div>
+</div>
+
+<div class="callout key">
+  <p><strong>一句话论文标题（候选）：</strong></p>
+  <p style="font-size:18px; margin-top:12px">
+    <strong>SignAgent：面向连续手语翻译的时序定位与不确定性校准智能体</strong><br>
+    <span class="small">SignAgent: Temporally-Grounded and Uncertainty-Calibrated Agents for Continuous Sign Language Translation</span>
+  </p>
+  <p style="margin-top:14px"><strong>核心张力（论文的钩子）：</strong></p>
+  <p>手语翻译长期被当作「视觉 → 文本」的<strong>单点回归任务</strong>，BLEU 是唯一指标。但一个真实的翻译系统必须回答三个问题：
+  <strong>（i）这句话对应视频的哪一段？</strong>（<em>对齐</em>）&nbsp;
+  <strong>（ii）我是否真的看懂了？</strong>（<em>认知</em>）&nbsp;
+  <strong>（iii）如果没看懂，我该说什么？</strong>（<em>行为</em>）。
+  这三问在现有工作中<strong>从未被联合建模</strong>，因为它们需要同时具备<strong>时序定位</strong>与<strong>不确定性估计</strong>能力 —— 而这两者恰恰是<strong>结构化骨架输入</strong>独有的优势，不是 RGB 视频 VLM 的强项。</p>
+</div>
+
+<h2><span class="num">03</span>核心技术方案</h2>
+
+<h3>3.1 贡献一：自监督时序定位（无需 gloss 标注）</h3>
+
+<div class="callout bad">
+  <p><strong>核心难题：</strong>连续手语<strong>没有词边界</strong>，CSL-Daily 也不提供 gloss 对齐。
+  「他今年四岁」这 5 个字对应视频的哪 40 帧？<strong>没有任何监督信号。</strong></p>
+</div>
+
+<p><strong>解法：利用时序可分性做强制对齐（force alignment）。</strong>
+CSL-Daily 是<em>连续</em>手语语料，但每条样本都是<strong>一个完整句子</strong>，句子内的动作<strong>存在自然边界</strong>（运动能量曲线的低谷）。
+因此可以走一条「<strong>先用视觉切分、再用语言对齐</strong>」的两步路线：</p>
+
+<div class="flow">
+<pre><code>步骤 1 · 视觉切分（无监督）
+  逐帧运动能量 E(t) = ‖Δpose(t)‖  →  谷值检测 → 候选切点 {t1, t2, ...}
+  → 得到 N 个「动作片段」
+
+步骤 2 · 语言对齐（自监督）
+  每个动作片段用视觉编码器编码为向量 v_i（取该片段的帧特征均值）
+  训练一个轻量「片段 → 词/短语」对齐头：v_i → 候选中文 token 分布
+  用 CTC / monotonic attention 强制「片段序列单调 → 句子 token 序列」的对齐
+  （类似 CTC 的单调约束，但输入是连续的视觉片段流）
+
+步骤 3 · 导出伪 gloss 与时间区间
+  对齐结果 → 每个 token/短语的时间区间 [s_i, e_i]  → 伪时间标注</code></pre>
+</div>
+
+<div class="callout good">
+  <p><strong>为什么这个方法站得住：</strong></p>
+  <p>1. <strong>零人工标注</strong> —— 对齐标签由模型自己导出，之后再自训练，是标准的<strong>自监督 / 伪标签迭代</strong>范式（类似 STaR、self-training CTC）。</p>
+  <p>2. <strong>你已有 CSL-News 预训练模型</strong> —— <code>qwen3-8b-slt-csl</code> 见过大量中文手语句子，其语言先验可作为对齐的<strong>初始化与正则</strong>。</p>
+  <p>3. <strong>训练后阶段即得伪标注</strong> —— 可用 RFT 后的基础模型生成高质量伪标签，迭代一轮。</p>
+  <p>4. <strong>可人工校验</strong> —— 只需人工检查一小部分（几百条）即可验证对齐质量，用于论文中的对齐准确率表格。</p>
+</div>
+
+<h4>定位能力如何接入模型</h4>
+<p>让模型<strong>先输出时间区间，再输出译文</strong>，用一种结构化格式把定位与翻译显式绑定：</p>
+<div class="flow">
+<pre><code>【输入】&lt;image&gt; + "请定位并翻译下列手语视频："
+
+【输出】
+&lt;SEG&gt; [0.00-1.85s] 他 &lt;SEG&gt; [1.85-3.20s] 今年 &lt;SEG&gt; [3.20-4.10s] 四岁
+→ 最终译文（去掉标记）: 他今年四岁。
+
+训练时：标签 = 拼接的「时间区间 + 词」序列；推理时可解析回结构化输出</code></pre>
+</div>
+
+<div class="callout warn">
+  <p><strong>实现要点：</strong></p>
+  <p>· 时间区间的 token 化：用 <strong>100ms 量化</strong>的整数对（如 <code>[12, 34]</code>），避免浮点误差，且便于模型学会「对齐到 0.1 秒」。</p>
+  <p>· <strong>位置编码一致性</strong>：<code>llava_arch.py:345-352</code> 中，批推理时 <code>position_ids</code> 被固定为绝对位置以保持与训练布局一致。
+  引入时间标记后必须<strong>重新核对这段逻辑</strong>，否则多轮/长输出会错位。</p>
+  <p>· <code>_select_valid_visual_tokens</code>（<span class="fileref">llava_arch.py:174</span>）目前是<strong>恒等函数</strong>，保留全部 padded token。
+  若要做「只关注某一段」，需要在此处真正实现<strong>按区间裁剪</strong> —— 这正是把定位真正用起来的技术接口。</p>
+</div>
+
+<h3>3.2 贡献二：多部位证据一致性 → 置信度（免费且新颖）</h3>
+
+<p>这是本方案<strong>最有差异化</strong>的一环。核心思想：<strong>让模型用不同身体部位的「意见一致程度」来评估自己的把握。</strong></p>
+
+<h4>信号来源（三路，全部免费）</h4>
+<table>
+  <thead><tr><th style="width:24%">信号</th><th style="width:38%">计算方式</th><th>捕捉什么</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><strong>部位间一致性</strong></td>
+      <td>CoSign1s 五路 ST-GCN 输出分别过投影后，计算两两<strong>余弦相似度矩阵</strong>的均值/最小值</td>
+      <td>手部动作为「吃」但口型像「喝」 → 部位间冲突 → 低置信</td>
+    </tr>
+    <tr>
+      <td><strong>部位-输出一致性</strong></td>
+      <td>各部位特征与<strong>已生成 token 序列</strong>的注意力对齐程度（谁在支持这个字）</td>
+      <td>「面条」这个字主要由<em>手部</em>支持 → 合理；若无任何部位支持 → 幻觉</td>
+    </tr>
+    <tr>
+      <td><strong>时间一致性</strong></td>
+      <td>帧特征序列的<strong>变化点密度</strong> vs. 目标长度；相邻帧嵌入的<strong>轨迹平滑度</strong></td>
+      <td>动作过快/糊成一片 → 边界不可靠 → 低置信</td>
+    </tr>
+  </tbody>
+</table>
+
+<h4>关键设计：把不确定性变成<strong>动作</strong>而非仅分数</h4>
+<div class="flow">
+<pre><code>置信度低 + 部位冲突 → 模型输出 &lt;UNCERTAIN&gt; 并给出 <em>冲突部位</em>
+                     例：&lt;UNCERTAIN&gt; 手部与口型不一致 &lt;UNCERTAIN&gt;
+                     → 可选：给出 top-2 候选译文
+
+置信度低 + 长度不匹配 → &lt;RETRY&gt; 请求重新聚焦某时间段
+
+置信度高 → 直接输出译文（保持原任务行为不变，BLEU 不退化）</code></pre>
+</div>
+
+<div class="callout key">
+  <p><strong>与 RGB VLM 的对比 —— 这是论文最锋利的一句话：</strong></p>
+  <p>RGB 视频 VLM 的置信度只能来自 <strong>LLM token 熵</strong>（语言先验的自信），<strong>与视觉证据无关</strong> ——
+  它「很自信地看错了画面」。</p>
+  <p>而<strong>结构化骨架 + 多部位独立编码</strong>让我们第一次能拿到<strong>直接来自视觉证据的置信度</strong>：
+  不同身体部位对同一个词的「投票」是否一致。</p>
+  <p><strong>这是骨架输入独有的能力，不是把 RGB 方案换个数据集那么简单。</strong></p>
+</div>
+
+<h3>3.3 贡献三：GRPO 奖励重塑 —— 训练「行为」而非仅「输出」</h3>
+
+<p>完全复用 <span class="fileref">grpo_trainer.py</span> 的训练脚手架，<strong>只替换奖励函数</strong>：</p>
+
+<table>
+  <thead><tr><th style="width:22%">奖励项</th><th style="width:40%">定义</th><th>强制模型做到什么</th></tr></thead>
+  <tbody>
+    <tr><td><code>accuracy</code></td><td>BLEU-1..4 均值（<strong>保留</strong>）</td><td>翻译质量不退化</td></tr>
+    <tr><td><code>format</code></td><td>标签语法合法（<code>&lt;SEG&gt;</code>/<code>&lt;UNCERTAIN&gt;</code> 结构完整）</td><td>输出可解析</td></tr>
+    <tr><td><strong><code>localization</code></strong></td><td>预测时间区间与<strong>伪标注区间</strong>的 IoU / 边界距离</td><td><strong>真的看对地方</strong></td></tr>
+    <tr><td><strong><code>calibration</code></strong></td><td>置信度与实际正确性的一致性（如 Brier / ECE 惩罚）</td><td><strong>该 unsure 时就 unsure</strong></td></tr>
+    <tr><td><strong><code>abstention</code></strong></td><td>在<em>确实不可译</em>的样本上正确输出 <code>&lt;UNCERTAIN&gt;</code></td><td>不乱猜</td></tr>
+    <tr><td><strong><code>hallucination</code></strong></td><td>输出中<strong>无任何部位支持</strong>的字/词要扣分</td><td>别编</td></tr>
+    <tr><td><code>efficiency</code></td><td>惩罚输出冗长（区间 token 占预算比例）</td><td>别啰嗦</td></tr>
+  </tbody>
+</table>
+
+<h4>奖励设计的一个要点：accuracy 不可删</h4>
+<div class="callout warn">
+  <p>纯 RL 里，模型可能通过<strong>大量输出 <code>&lt;UNCERTAIN&gt;</code></strong>来规避 accuracy 惩罚 —— 这是典型的<strong>奖励黑客</strong>。
+  因此：</p>
+  <p>· <code>abstention</code> 奖励必须<strong>只在真负样本上</strong>给出（需构造可靠的负样本，见 §3.4）；</p>
+  <p>· 同时施加一个 <strong>coverage 约束</strong>：整体 <code>&lt;UNCERTAIN&gt;</code> 率不得超过真实难度分布的先验上界；</p>
+  <p>· 论文中必须报告 <strong>accuracy–coverage 曲线</strong>，而不是单点 BLEU。</p>
+</div>
+
+<h3>3.4 数据构造（全部自动，零人工标注）</h3>
+
+<table>
+  <thead><tr><th style="width:22%">数据资产</th><th>构造方法</th></tr></thead>
+  <tbody>
+    <tr>
+      <td><strong>伪时序标注</strong></td>
+      <td>用 RFT 后的基础模型 + §3.1 的强制对齐，导出每个 token 的时间区间。人工仅需校验几百条用于质量报告。</td>
+    </tr>
+    <tr>
+      <td><strong>不可译负样本</strong></td>
+      <td><strong>三条互补构造路径</strong>（保证不与真实难例混淆）：<br>
+      ① <strong>物理截断</strong>：随机裁掉视频中段 → 译文必然不完整<br>
+      ② <strong>随机替换</strong>：换成<em>另一条</em>不相关样本的视频 + <em>原</em>译文 → 必然对不上<br>
+      ③ <strong>标签扰动</strong>：替换译文中的数字/实体 → 模型应当察觉矛盾</td>
+    </tr>
+    <tr>
+      <td><strong>对抗性高歧义样本</strong></td>
+      <td>在时序边界处<strong>插入极短动作片段</strong>，制造「手部跳变」 → 迫使模型依赖口型/身体等<strong>冗余模态</strong>，从而产出真正有价值的置信度监督</td>
+    </tr>
+    <tr>
+      <td><strong>多轮自修正轨迹</strong></td>
+      <td>STaR 式：让模型生成 → 用<em>部位一致性</em>过滤 → 保留通过的轨迹作为 SFT 数据</td>
+    </tr>
+  </tbody>
+</table>
+
+<div class="callout good">
+  <p><strong>负样本构造是这一版方案的关键风险点。</strong>必须保证「不可译」与「难但可译」<strong>在分布上可区分</strong>，
+  否则 <code>abstention</code> 奖励会教模型「一律拒答」。</p>
+  <p><strong>验证方法：</strong>人工标注 200–300 条样本，分成「可译 / 不可译 / 边界」三类，
+  计算人类与模型的一致率（Cohen's κ）。<strong>若 κ 低于 0.5，说明任务定义有问题，必须回到 §3.1 重新设计。</strong>
+  这个小实验成本极低（半天），但能在投入 GRPO 之前就把方向验证清楚 —— <strong>强烈建议作为第一个实验</strong>。</p>
+</div>
+
+<h3>3.5 训练流程</h3>
+<div class="flow">
+<pre><code>阶段 0 · 基线固化
+  从 qwen3-8b-sft-csl-daily-pt-news + RFT adapter 复现 CSL-Daily 指标（参照系）
+
+阶段 1 · 定位能力冷启动（SFT）
+  用阶段 0 模型导出伪时间标注
+  训练 prompt：「&lt;image&gt; + 定位并翻译指令」→ 标签：「&lt;SEG&gt;[区间] 词 ...」
+  复用 run_sft.sh，LoRA r=16，视觉塔可训（与定位头联合训练）
+
+阶段 2 · 置信度头 + 行为 SFT
+  训练位置-输出一致性头；构造负样本与自修正轨迹
+  同一套 LoRA + 轻量 MLP 头
+
+阶段 3 · GRPO 行为塑造
+  复用 run_rft.sh，仅替换 reward_funcs：
+  [accuracy, format, localization, calibration, abstention, hallucination]
+
+阶段 4 · 评测与消融（见 §4）</code></pre>
+</div>
+
+<h2><span class="num">04</span>评测体系</h2>
+
+<table>
+  <thead><tr><th style="width:18%">维度</th><th style="width:40%">指标</th><th>说明</th></tr></thead>
+  <tbody>
+    <tr><td>翻译质量</td><td>BLEU-1..4、ROUGE-L（Uni-Sign 协议）</td><td><strong>不退化</strong>是底线要求</td></tr>
+    <tr><td><strong>时序定位</strong></td><td>边界 IoU、Boundary F1、区间召回</td><td>与伪标注对比 + 人工校验子集</td></tr>
+    <tr><td><strong>置信度校准</strong></td><td><strong>ECE</strong>、Brier、<strong>AURC</strong>（风险-覆盖曲线）</td><td>置信度是否可信</td></tr>
+    <tr><td><strong>拒答</strong></td><td>AUROC（可译 vs 不可译）、<strong>coverage–risk 曲线</strong></td><td>拒答是否恰当</td></tr>
+    <tr><td><strong>部位一致性</strong></td><td>一致性分数 vs 实际正确性的相关性；<strong>与 LLM token 熵的对比</strong></td><td><strong>证明「视觉置信度」优于「语言置信度」</strong> —— 核心实验</td></tr>
+    <tr><td><strong>鲁棒性</strong></td><td>视觉噪声注入、时序遮挡、动作截断下的退化曲线</td><td>替代上一版的「检索污染」实验</td></tr>
+    <tr><td><strong>效率</strong></td><td>输出 token 数、推理延迟</td><td>定位标记的代价</td></tr>
+  </tbody>
+</table>
+
+<div class="callout key">
+  <p><strong>头号实验（务必做成主图）：</strong></p>
+  <p>在「可译 vs 不可译」二分类上，<strong>对比三种置信度来源</strong>：</p>
+  <ol>
+    <li>基座 Qwen3-8B 的 <strong>token 熵</strong>（语言自信，与视觉无关）</li>
+    <li>基座 Qwen3-8B 的 <strong>序列似然</strong></li>
+    <li>本文的 <strong>多部位证据一致性</strong>（视觉自信）</li>
+  </ol>
+  <p>如果（3）显著优于（1）（2），<strong>这就是整篇论文的核心结果</strong> ——
+  它证明了「结构化骨架 + 多部位分解」这一输入形式带来了<strong>RGB 视频 VLM 拿不到的能力</strong>。</p>
+</div>
+
+<h2><span class="num">05</span>消融清单（审稿人一定会问）</h2>
+<table>
+  <thead><tr><th style="width:34%">消融</th><th>验证什么</th></tr></thead>
+  <tbody>
+    <tr><td>无定位（直接翻译） vs 有定位</td><td>时序监督是否真的提升翻译，还是只是多了 token</td></tr>
+    <tr><td>定位 token 量化精度（50 / 100 / 200 ms）</td><td>时间粒度的取舍</td></tr>
+    <tr><td>置信度：token 熵 vs 部位一致性 vs 两者融合</td><td><strong>核心主张</strong></td></tr>
+    <tr><td>部位子集消融（去掉 face / mouth）</td><td>哪些部位真正贡献置信度</td></tr>
+    <tr><td>伪标注质量：人工对齐 vs 自标注</td><td>自监督路线是否可信</td></tr>
+    <tr><td>负样本构造方式（截断 / 替换 / 扰动）</td><td>哪类负样本最有效</td></tr>
+    <tr><td>无 abstention 奖励 vs 有</td><td>RL 项的真实增益</td></tr>
+    <tr><td>奖励去留：逐个移除每个 reward</td><td>各奖励项的必要性（标准 GRPO 论文要求）</td></tr>
+    <tr><td>CSL-Daily → OpenASL / P14T / H2S</td><td>跨语言、跨数据集泛化</td></tr>
+  </tbody>
+</table>
+
+<h2><span class="num">06</span>与「有检索版」的对比：诚实评估</h2>
+
+<table>
+  <thead><tr><th style="width:22%"></th><th>检索版方案</th><th><strong>本方案（无检索）</strong></th></tr></thead>
+  <tbody>
+    <tr><td>数据准备</td><td>检索索引 + 硬负例</td><td><strong>伪时序标注 + 负样本构造</strong>（更重）</td></tr>
+    <tr><td>训练改造</td><td>加奖励项</td><td><strong>加定位头 + 改 label 格式 + 加奖励项</strong>（更重）</td></tr>
+    <tr><td>新意</td><td>中（有先例可循）</td><td><strong>高（几乎无人做自监督时序定位）</strong></td></tr>
+    <tr><td>风险</td><td><strong>低</strong>（基线已铺好）</td><td><strong>高</strong>（伪标注质量是生死线）</td></tr>
+    <tr><td>失败兜底</td><td>退回基础模型</td><td>可退回「定位 + 翻译」两篇拆开写</td></tr>
+    <tr><td>额外依赖</td><td>检索索引</td><td><strong>无</strong></td></tr>
+  </tbody>
+</table>
+
+<div class="callout">
+  <p><strong>我的建议：</strong>不要二选一，而是<strong>分阶段</strong>。</p>
+  <p>本方案中<strong>「自监督时序定位」（§3.1）与「多部位置信度」（§3.2）本身是完全独立于检索的</strong>，
+  它们可以先独立成篇；将来若要加检索，二者可直接叠加，届时是<strong>两篇论文</strong>而非二选一。</p>
+  <p>先做无检索版本，<strong>风险更低、依赖更少、审稿人更难攻击</strong>（无检索 = 无外部知识 = 复现更容易）。</p>
+</div>
+
+<h2><span class="num">07</span>执行路线图</h2>
+
+<div class="phase">
+  <h3>Phase 0 · 生死线实验（务必先做）</h3>
+  <div class="when">3–5 天</div>
+  <ul>
+    <li><strong>验证「可译 / 不可译」的人类一致性</strong>（κ ≥ 0.5 才继续）</li>
+    <li>构造三类负样本各 100 条，人工快速过一遍</li>
+    <li>复现基线指标，建立参照系</li>
+  </ul>
+  <div class="callout warn" style="margin-bottom:0">
+    <p><strong>这个实验会决定整条路是否成立，成本却只有几天。</strong>它先于任何训练。</p>
+  </div>
+</div>
+
+<div class="phase">
+  <h3>Phase 1 · 伪时序标注流水线</h3>
+  <div class="when">2–3 周</div>
+  <ul>
+    <li>运动能量曲线切分 → 动作片段</li>
+    <li>片段-词对齐头（CTC / monotonic attention）训练</li>
+    <li>导出伪标注，人工校验 300 条，报告对齐质量</li>
+  </ul>
+</div>
+
+<div class="phase">
+  <h3>Phase 2 · 定位能力 SFT</h3>
+  <div class="when">2 周</div>
+  <ul>
+    <li>改造 prompt / label 格式（<code>&lt;SEG&gt;</code> 标记 + 量化时间区间）</li>
+    <li>复核 <span class="fileref">llava_arch.py:345-352</span> 的 <code>position_ids</code> 逻辑</li>
+    <li>实现 <span class="fileref">llava_arch.py:174</span> 的区间裁剪（让定位真正可利用）</li>
+  </ul>
+</div>
+
+<div class="phase">
+  <h3>Phase 3 · 置信度头 + 行为 SFT</h3>
+  <div class="when">2 周</div>
+  <ul>
+    <li>多部位一致性信号提取</li>
+    <li>负样本 + 自修正轨迹构造，STaR 式过滤</li>
+  </ul>
+</div>
+
+<div class="phase">
+  <h3>Phase 4 · GRPO 行为塑造</h3>
+  <div class="when">2–3 周</div>
+  <ul>
+    <li>在 <code>grpo_trainer.py</code> 中新增奖励函数</li>
+    <li>注意<b>奖励黑客</b>：监控 <code>&lt;UNCERTAIN&gt;</code> 率</li>
+  </ul>
+</div>
+
+<div class="phase">
+  <h3>Phase 5 · 评测、消融与论文</h3>
+  <div class="when">3 周</div>
+  <ul>
+    <li>完整指标套件 + 9 项消融</li>
+    <li>跨数据集泛化（OpenASL / P14T / H2S 本地已具备）</li>
+    <li>论文撰写</li>
+  </ul>
+</div>
+
+<div class="callout">
+  <p><strong>总计约 3–4 个月。</strong>比检索版略长，因为多了伪标注流水线与定位改造，但<strong>技术含量更高、可发表性更强</strong>。</p>
+</div>
+
+<h2><span class="num">08</span>风险与缓解</h2>
+<table>
+  <thead><tr><th style="width:28%">风险</th><th style="width:12%">严重度</th><th>缓解</th></tr></thead>
+  <tbody>
+    <tr><td>伪时间标注质量差，对齐头学不出来</td><td><span class="tag hot">致命</span></td><td>Phase 0/1 尽早验证；备选：放弃对齐头，改用<strong>弱监督定位</strong>（用 CSL-News 句长与视频长度比作为粗粒度监督）</td></tr>
+    <tr><td>「不可译」定义主观，人机不一致</td><td><span class="tag hot">高</span></td><td>Phase 0 的 κ 检验；把任务改述为「<strong>显著歧义</strong>」而非「不可译」，降低主观性</td></tr>
+    <tr><td>BLEU 因定位 token 而下降</td><td><span class="tag warn">中</span></td><td>推理时剥离标记后再算指标；必要时双输出（定位版 + 纯翻译版）</td></tr>
+    <tr><td>RL 奖励黑客（一律拒答）</td><td><span class="tag warn">中</span></td><td>coverage 约束 + 逐奖励消融 + 报告 coverage-risk 曲线</td></tr>
+    <tr><td>「Agent」名不副实，被质疑不是 Agent</td><td><span class="tag warn">中</span></td><td>方案本身<strong>不是</strong> LLM 工具调用式 Agent，而是<strong>认知过程 Agent</strong>；论文中明确界定并给出与工具调用 Agent 的区别，避免审稿人误解</td></tr>
+    <tr><td>算力（4 卡）</td><td><span class="tag warn">中</span></td><td>定位头是轻量 MLP，几乎不增加开销；消融可用 Qwen3-4B</td></tr>
+  </tbody>
+</table>
+
+<h2><span class="num">09</span>今天就该做的三件事</h2>
+<div class="grid3">
+  <div class="card">
+    <div class="card-title">① 生死线：κ 检验</div>
+    <p class="small">构造 3 类负样本各 100 条，人工标注「可译/不可译/边界」，算 Cohen's κ。<strong>半天出结果，决定方向是否成立。</strong></p>
+  </div>
+  <div class="card">
+    <div class="card-title">② 30 行原型：部位一致性 vs token 熵</div>
+    <p class="small">用现成 <code>Visual_Encoder_flex</code> 抽五路部位特征，在 200 条样本上算部位间余弦相似度，与实际正确性做相关分析。<strong>若显著相关 → 核心主张成立。</strong></p>
+  </div>
+  <div class="card">
+    <div class="card-title">③ 运动能量切分可行性</div>
+    <p class="small">在 CSL-Daily 上画运动能量曲线，看能否稳定切出动作片段（曲线谷值是否与句子边界对齐）。<strong>决定自监督定位路线是否可行。</strong></p>
+  </div>
+</div>
+
+<div class="callout good">
+  <p><strong>建议顺序：③ → ① → ②。</strong>③ 决定技术路线（自监督对齐是否可行），① 决定任务定义，② 决定核心主张。
+  三个都是<strong>不训练、不烧卡、几天内出结果</strong>的实验，做完再决定是否投入 GRPO。</p>
+</div>
+
+<footer>
+  <p><strong>SignAgent 方案 v2（无检索版）</strong> · 基于 SignRAG 基础模型（SFT + GRPO RFT）· 面向 ACL/EMNLP 或 CVPR/ICCV 投稿</p>
+  <p>文档生成于 2026-12-04 · 时间分辨率、部位划分、GRPO 脚手架等结论均已在仓库代码中逐层核对</p>
+</footer>
+
+</div>
+</body>
+</html>

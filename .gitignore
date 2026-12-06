@@ -15,3 +15,12 @@ outputs/
 # data/
 models/
 .DS_Store
+results/
+outputs/
+logs/
+
+pretrained_models
+data
+wandb
+
+

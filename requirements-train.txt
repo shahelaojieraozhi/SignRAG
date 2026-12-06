@@ -1,0 +1,19 @@
+# Training dependencies (SFT + RFT). Versions match the environment used for the baseline.
+# Install into a Python 3.10/3.11 environment with CUDA-enabled PyTorch.
+torch==2.1.2
+transformers==4.51.3
+trl==0.17.0
+peft==0.13.0
+deepspeed==0.16.3
+accelerate==1.10.1
+datasets
+tokenizers
+safetensors
+numpy
+pyyaml
+tqdm
+pandas
+sacrebleu
+rouge
+pycocoevalcap
+wandb
