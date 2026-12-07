@@ -25,8 +25,7 @@ from transformers.trainer import ALL_LAYERNORM_LAYERS, get_parameter_names
 
 import utils as utils
 from llava import conversation as conversation_lib
-from llava.constants import (DEFAULT_IM_END_TOKEN, DEFAULT_IM_START_TOKEN,
-                             DEFAULT_IMAGE_TOKEN, IGNORE_INDEX,
+from llava.constants import (DEFAULT_IMAGE_TOKEN, IGNORE_INDEX,
                              IMAGE_TOKEN_INDEX)
 from llava.conversation import conv_templates
 from llava.mm_utils import tokenizer_image_token
@@ -60,7 +59,6 @@ class ModelArguments:
     )  # default to the last layer
     pretrain_mm_mlp_adapter: Optional[str] = field(default=None)
     mm_projector_type: Optional[str] = field(default="linear")
-    mm_use_im_start_end: bool = field(default=False)
     mm_use_im_patch_token: bool = field(default=True)
     mm_patch_merge_type: Optional[str] = field(default="flat")
     mm_vision_select_feature: Optional[str] = field(default="patch")
@@ -89,7 +87,6 @@ class ModelArguments:
 class DataArguments:
     data_path_prefix: str = field(default=None, metadata={"help": "Path to the training data."})
     is_multimodal: bool = False
-    image_aspect_ratio: str = "square"
     image_feature_path: Optional[str] = field(default=None)
     infer_batch_size: int = field(default=16)  # 8   # 2
     infer_num_workers: int = field(default=8)  # 6
@@ -423,12 +420,9 @@ def preprocess_multimodal(sources: Sequence[str], data_args: DataArguments) -> D
                         DEFAULT_IMAGE_TOKEN,
                         "<Image>" + DEFAULT_IMAGE_TOKEN + "</Image>",
                     )
-            replace_token = DEFAULT_IMAGE_TOKEN
-            if data_args.mm_use_im_start_end:
-                replace_token = (
-                    DEFAULT_IM_START_TOKEN + replace_token + DEFAULT_IM_END_TOKEN
-                )
-            sentence["value"] = sentence["value"].replace(DEFAULT_IMAGE_TOKEN, replace_token)
+            # NOTE: mm_use_im_start_end was always False in every entry point
+            # (run_sft.sh / run_rft.sh / inference.py), so the <im_start>/<im_end>
+            # wrapping was dead code and has been removed.
 
     return sources
 
@@ -1806,7 +1800,6 @@ def main(model_args, data_args, training_args, config):
     model.get_model().mm_projector.to(dtype=training_args.torch_dtype, device=training_args.device)
     data_args.is_multimodal = True
 
-    model.config.image_aspect_ratio = data_args.image_aspect_ratio
     model.config.tokenizer_padding_side = tokenizer.padding_side
     model.config.tokenizer_model_max_length = tokenizer.model_max_length
 
@@ -1821,7 +1814,6 @@ def main(model_args, data_args, training_args, config):
         for p in model.get_model().mm_projector.parameters():
             p.requires_grad = False
 
-    model.config.mm_use_im_start_end = data_args.mm_use_im_start_end = model_args.mm_use_im_start_end
     model.config.mm_use_im_patch_token = model_args.mm_use_im_patch_token
     model.initialize_vision_tokenizer(model_args, tokenizer=tokenizer)
 

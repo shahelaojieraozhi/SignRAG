@@ -41,6 +41,58 @@ def _normalize_dataset(dataset_name: Optional[str] = None, data_path_prefix: Opt
     return (dataset_name or infer_dataset_from_paths(data_path_prefix=data_path_prefix)).lower()
 
 
+def get_qwen_system(
+    dataset_name: Optional[str] = None,
+    data_path_prefix: Optional[str] = None,
+) -> str:
+    """SLT-SFT: system prompt without RAG reference in the template."""
+    dataset = _normalize_dataset(dataset_name, data_path_prefix)
+    if dataset in _ZH_DATASETS:
+        return (
+            "一位聋哑人与人工智能助手之间的对话。该助手能根据提供的手语视频信息"
+            "生成准确、流利的翻译文本。"
+        )
+    if dataset in {"h2s", "openasl", "default"}:
+        return (
+            "A conversation between a deaf person and an artificial intelligence assistant. "
+            "The assistant generates accurate and fluent translation text based on the "
+            "provided sign language video information."
+        )
+    if dataset == "p14t":
+        return (
+            "Ein Gespraech zwischen einer gehoerlosen Person und einem KI-Assistenten. "
+            "Der Assistent erzeugt auf Basis der bereitgestellten Gebaerdensprach-Videoinformationen "
+            "einen genauen und fluessigen Uebersetzungstext."
+        )
+    return get_qwen_system(dataset_name="h2s")
+
+
+def get_qwen_rag_system(
+    dataset_name: Optional[str] = None,
+    data_path_prefix: Optional[str] = None,
+) -> str:
+    """SLT-RAG: system prompt mentioning reference texts."""
+    dataset = _normalize_dataset(dataset_name, data_path_prefix)
+    if dataset in _ZH_DATASETS:
+        return (
+            "一位聋哑人与人工智能助手之间的对话。该助手能根据提供的手语视频信息和参考文本"
+            "生成准确、流利的翻译文本。"
+        )
+    if dataset in {"h2s", "openasl", "default"}:
+        return (
+            "A conversation between a deaf person and an artificial intelligence assistant. "
+            "The assistant generates accurate and fluent translation text based on the "
+            "provided sign language video information and reference texts."
+        )
+    if dataset == "p14t":
+        return (
+            "Ein Gespraech zwischen einer gehoerlosen Person und einem KI-Assistenten. "
+            "Der Assistent erzeugt auf Basis der bereitgestellten Gebaerdensprach-Videoinformationen "
+            "und Referenztexten einen genauen und fluessigen Uebersetzungstext."
+        )
+    return get_qwen_rag_system(dataset_name="h2s")
+
+
 def get_qwen_rag_dep_system(
     dataset_name: Optional[str] = None,
     data_path_prefix: Optional[str] = None,
@@ -67,6 +119,13 @@ def get_qwen_rag_dep_system(
     return get_qwen_rag_dep_system(dataset_name="h2s")
 
 
+_QWEN_SYSTEM_GETTERS = {
+    "qwen": get_qwen_system,
+    "qwen_rag": get_qwen_rag_system,
+    "qwen_rag_dep": get_qwen_rag_dep_system,
+}
+
+
 def get_qwen_system_for_version(
     version: str = "qwen_rag_dep",
     dataset_name: Optional[str] = None,
@@ -74,14 +133,17 @@ def get_qwen_system_for_version(
     image_feature_path: Optional[str] = None,
     keypoint_path: Optional[str] = None,
 ) -> str:
-    if version != "qwen_rag_dep":
+    """Return the system prompt for a given qwen* version and dataset."""
+    if version not in _QWEN_SYSTEM_GETTERS:
         raise ValueError(f"Unsupported conversation version for SignRAG: {version!r}")
     resolved = dataset_name or infer_dataset_from_paths(
         data_path_prefix=data_path_prefix,
         image_feature_path=image_feature_path,
         keypoint_path=keypoint_path,
     )
-    return get_qwen_rag_dep_system(dataset_name=resolved, data_path_prefix=data_path_prefix)
+    return _QWEN_SYSTEM_GETTERS[version](
+        dataset_name=resolved, data_path_prefix=data_path_prefix
+    )
 
 
 def apply_qwen_chat_template(

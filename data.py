@@ -134,7 +134,7 @@ class CustomDatasetInfer(Dataset):
             keypoint_path=getattr(data_args, "keypoint_path", None),
         )
         self.system_content = conversation_lib.get_qwen_system_for_version(
-            "qwen_rag_dep",
+            getattr(data_args, "version", "qwen_rag_dep"),
             dataset_name=self.dataset_name,
             data_path_prefix=getattr(data_args, "data_path", None),
             keypoint_path=getattr(data_args, "keypoint_path", None),
@@ -184,10 +184,71 @@ class CustomDatasetInfer(Dataset):
         return input_ids, attention_mask, image_tensors, label_text_tokens, image_padding_mask
 
 
-def create_infer_loader(questions, tokenizer, data_args, batch_size=None):
+def compute_keypoint_lengths(questions, data_args):
+    """Temporal length of every sample (used for length-grouped batching)."""
+    loader = KeypointLoader(
+        data_args.keypoint_path,
+        train_aug=False,
+        data_version=getattr(data_args, "data_version", None),
+    )
+    return [loader.length(q) for q in questions]
+
+
+def build_length_grouped_batches(questions, batch_size, world_size, rank, lengths=None):
+    """Split the (length-sorted) dataset into per-rank batches.
+
+    Mirrors ``LengthGroupedDistributedBatchSampler`` from training/rft/slt_r1.py:
+    samples are sorted by temporal length, chunked into global batches of
+    ``batch_size * world_size``, and every rank takes the same slice of each
+    global batch. Keeping the same padding pattern is what makes the standalone
+    numbers comparable with the ones logged during RFT evaluation.
+
+    Returns a list of batches, each a list of indices into `questions`.
+    """
+    n = len(questions)
+    if lengths is None:
+        lengths = list(range(n))
+    order = sorted(range(n), key=lambda index: lengths[index])
+
+    global_batch_size = max(1, batch_size * world_size)
+    total_size = (n + global_batch_size - 1) // global_batch_size * global_batch_size
+    if order:
+        order += [order[-1]] * (total_size - len(order))
+
+    batches = []
+    for start in range(0, total_size, global_batch_size):
+        global_batch = order[start : start + global_batch_size]
+        local_batch = global_batch[rank * batch_size : (rank + 1) * batch_size]
+        if local_batch:
+            batches.append(local_batch)
+    return batches
+
+
+class PrecomputedBatchSampler(torch.utils.data.Sampler):
+    """Yield pre-computed batches (lists of dataset indices) in order."""
+
+    def __init__(self, batches):
+        self.batches = batches
+
+    def __iter__(self):
+        return iter(self.batches)
+
+    def __len__(self):
+        return len(self.batches)
+
+
+def create_infer_loader(questions, tokenizer, data_args, batch_size=None, batches=None):
     from torch.utils.data import DataLoader
     bs = batch_size or data_args.infer_batch_size
     dataset = CustomDatasetInfer(questions, tokenizer, data_args)
+    if batches is not None:
+        return DataLoader(
+            dataset,
+            batch_sampler=PrecomputedBatchSampler(batches),
+            num_workers=data_args.infer_num_workers,
+            collate_fn=dataset.collate_fn,
+            pin_memory=True,
+        )
     return DataLoader(
         dataset,
         batch_size=bs,

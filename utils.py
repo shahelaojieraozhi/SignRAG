@@ -13,14 +13,19 @@ import torch
 from metrics import Rouge, sacrebleu
 from rouge import Rouge as SLT_Rouge
 
-_THINK_BLOCK_RE = re.compile(r"</think>.*?</think>", flags=re.DOTALL)
+# Qwen3 thinking delimiters are added tokens but not in all_special_ids, so
+# skip_special_tokens=True still leaves them in the decoded text.
+# NOTE: keep this identical to training/rft/utils.py, otherwise the standalone
+# inference metrics would differ from the ones logged during RFT training.
+_THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", flags=re.DOTALL)
 
 
 def strip_qwen_thinking(text: Union[str, None]) -> Union[str, None]:
+    """Remove Qwen3 ``<think>...</think>`` (incl. unclosed) from decoded text."""
     if text is None:
         return None
     text = _THINK_BLOCK_RE.sub("", text)
-    text = text.replace(" thinking", "").replace("</think>", "")
+    text = text.replace("<think>", "").replace("</think>", "")
     return text.strip()
 
 

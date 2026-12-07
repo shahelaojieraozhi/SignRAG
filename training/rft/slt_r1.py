@@ -76,7 +76,6 @@ class GRPOModelConfig(ModelConfig):
     # default to the last layer
     pretrain_mm_mlp_adapter: Optional[str] = field(default=None)
     mm_projector_type: Optional[str] = field(default="linear")
-    mm_use_im_start_end: bool = field(default=False)
     mm_use_im_patch_token: bool = field(default=True)
     mm_patch_merge_type: Optional[str] = field(default="flat")
     mm_vision_select_feature: Optional[str] = field(default="patch")
@@ -116,7 +115,6 @@ class GRPOModelConfig(ModelConfig):
 @dataclass
 class DataArguments:
     data_path: str = field(default=None, metadata={"help": "Path to the training data."})
-    image_aspect_ratio: str = "square"
     slt_pre_train: Optional[str] = field(default=None)
     infer_batch_size: int = field(default=16)  # 8   # 2
     infer_num_workers: int = field(default=8)  # 6
@@ -1013,7 +1011,6 @@ def main(script_args, training_args, model_args, data_args):
         if vision_tower is not None:
             data_args.image_processor = vision_tower.image_processor
 
-        model.config.image_aspect_ratio = data_args.image_aspect_ratio
         model.config.tokenizer_padding_side = tokenizer.padding_side
         model.config.tokenizer_model_max_length = tokenizer.model_max_length
 
@@ -1037,7 +1034,6 @@ def main(script_args, training_args, model_args, data_args):
             if training_args.local_rank == 0:
                 print("[INFO] slt_vision (visual encoder) FROZEN by --freeze_slt_vision")
 
-        model.config.mm_use_im_start_end = model_args.mm_use_im_start_end
         model.config.mm_use_im_patch_token = model_args.mm_use_im_patch_token
         model.initialize_vision_tokenizer(model_args, tokenizer=tokenizer)
 

@@ -49,6 +49,7 @@ echo "WANDB_MODE=$WANDB_MODE"
 #   --pretrained_ve       : CSL-News non_lora_trainables.bin, loads the slt_vision.* encoder weights.
 #   --pretrain_mm_mlp_adapter: same file, loads the mm_projector (mlp2x_gelu) weights.
 #   --v_init_model        : must match the CSL-News stage (mytran_CSL_News_512, d_model=512).
+#   --mm_fea_size 512     : mm_projector input dim, must match the CSL-News stage.
 # Data: config_sft.yaml reads keypoint_path (CSL-Daily pose_format/*.pkl).
 CUDA_VISIBLE_DEVICES="$GPUS" \
 python -m torch.distributed.launch \
@@ -67,8 +68,7 @@ python -m torch.distributed.launch \
     --mm_projector_type mlp2x_gelu \
     --data_ratio 1.0 --data_ratio_seed 42 \
     --infer_batch_size 24 \
-    --mm_use_im_start_end False \
     --mm_use_im_patch_token False \
     --debug_mode "$DEBUG_MODE" \
-    --torch_dtype bfloat16 \
-    --image_aspect_ratio pad
+    --torch_dtype bfloat16
+

@@ -8,6 +8,7 @@ from tqdm import tqdm
 from transformers import AutoTokenizer
 
 import utils
+import data
 from data import create_infer_loader
 from llava.model.language_model.llava_qwen import LlavaQwen3ForCausalLM
 
@@ -20,15 +21,141 @@ def parse_args():
     parser.add_argument("--data_path", required=True, help="Path to a gzipped pickle dataset (e.g. rag_dep.test)")
     parser.add_argument("--keypoint_path", required=True, help="Path to pose_format directory (raw keypoints)")
     parser.add_argument("--data_version", default="CSL_Daily", help="Pose data version")
-    parser.add_argument("--language", default="zh", help="Target language code (zh/en/de)")
+    parser.add_argument(
+        "--language",
+        default="zh",
+        choices=["zh", "en", "de"],
+        help="Target language code (zh/en/de). 'zh' enables character-level BLEU/ROUGE.",
+    )
+    parser.add_argument(
+        "--version",
+        default="qwen",
+        choices=["qwen", "qwen_rag", "qwen_rag_dep"],
+        help="Prompt/system version. Must match the version the checkpoint was trained with. "
+        "'qwen' is the plain-SLT prompt used by the CSL-Daily SFT/GRPO checkpoints.",
+    )
+    parser.add_argument(
+        "--model_max_length",
+        type=int,
+        default=1024,
+        help="Max sequence length for the tokenizer / truncation. Must match training (1024).",
+    )
+    parser.add_argument(
+        "--lora_path",
+        default=None,
+        help="Optional LoRA adapter directory (adapter_config.json + adapter_model.safetensors) "
+        "merged into --model_dir in memory right before inference. Use this when the "
+        "adapter has not been merged offline by scripts/merge.sh.",
+    )
     parser.add_argument("--output_dir", default="./outputs", help="Directory for inference artifacts")
     parser.add_argument("--infer_batch_size", type=int, default=2)
     parser.add_argument("--infer_num_workers", type=int, default=4)
-    parser.add_argument("--beam_size", type=int, default=4)
+    parser.add_argument("--beam_size", type=int, default=5)
     parser.add_argument("--max_new_tokens", type=int, default=80)
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=0,
+        help="Only evaluate the first N samples (0 = all). Useful for a quick smoke test.",
+    )
+    parser.add_argument(
+        "--length_grouped",
+        type=int,
+        default=1,
+        help="Group samples with similar video length into the same batch (1/0). "
+        "Mirrors the LengthGroupedDistributedBatchSampler used during RFT evaluation, "
+        "so the padding pattern matches the reference numbers.",
+    )
     parser.add_argument("--attn_implementation", default="sdpa")
     parser.add_argument("--torch_dtype", default="bfloat16", choices=["bfloat16", "float16", "float32"])
     return parser.parse_args()
+
+
+def merge_lora_adapter(model, lora_path):
+    """Merge a PEFT LoRA adapter into `model` in place and return the model.
+
+    Mirrors tools/merge_lora.py, but works on an already-loaded model so that
+    inference does not require writing out a full merged checkpoint.
+
+    The adapter directory must contain `adapter_config.json` (for r / lora_alpha)
+    and `adapter_model.safetensors`.
+
+    The merge is done per module (in place on the base weight) instead of
+    round-tripping a full `state_dict()`: for an 8B model the latter would
+    need ~2x the model size in extra host memory.
+    """
+    import json
+
+    from safetensors.torch import load_file
+
+    cfg_path = os.path.join(lora_path, "adapter_config.json")
+    weights_path = os.path.join(lora_path, "adapter_model.safetensors")
+    if not os.path.isfile(cfg_path):
+        raise FileNotFoundError(f"adapter_config.json not found in {lora_path}")
+    if not os.path.isfile(weights_path):
+        raise FileNotFoundError(f"adapter_model.safetensors not found in {lora_path}")
+
+    with open(cfg_path) as handle:
+        cfg = json.load(handle)
+    scaling = int(cfg["lora_alpha"]) / int(cfg["r"])
+
+    state = load_file(weights_path)
+    # Normalize adapter keys to "<module_path>.lora_A.weight" / ".lora_B.weight".
+    norm = {}
+    for key, value in state.items():
+        nk = key
+        for prefix in ("base_model.model.", "base_model."):
+            if nk.startswith(prefix):
+                nk = nk[len(prefix):]
+                break
+        nk = nk.replace(".lora_A.default.weight", ".lora_A.weight")
+        nk = nk.replace(".lora_B.default.weight", ".lora_B.weight")
+        norm[nk] = value
+
+    # Group by the target module path.
+    pairs = {}
+    for key in norm:
+        if key.endswith(".lora_A.weight"):
+            pairs.setdefault(key[: -len(".lora_A.weight")], {})["A"] = norm[key]
+        elif key.endswith(".lora_B.weight"):
+            pairs.setdefault(key[: -len(".lora_B.weight")], {})["B"] = norm[key]
+
+    if not pairs:
+        raise ValueError(f"No LoRA weights found in {weights_path}")
+
+    # Map "<module_path>" -> the actual nn.Module of the loaded model.
+    modules = dict(model.named_modules())
+
+    merged = 0
+    skipped = []
+    for module, ab in pairs.items():
+        if "A" not in ab or "B" not in ab:
+            skipped.append(module)
+            continue
+        target = modules.get(module)
+        if target is None:
+            skipped.append(module)
+            continue
+        base = getattr(target, "weight", None)
+        if base is None:
+            skipped.append(module)
+            continue
+        # Adapter weights are loaded on CPU; move them to the base tensor's device
+        # so the merge also works when the model already lives on GPU.
+        a = ab["A"].to(device=base.device, dtype=torch.float32)
+        b = ab["B"].to(device=base.device, dtype=torch.float32)
+        delta = (b @ a) * scaling
+        if delta.shape != base.shape:
+            skipped.append(module)
+            continue
+        with torch.no_grad():
+            base.add_(delta.to(base.dtype))
+        merged += 1
+
+    print(f"[LoRA] merged {merged}/{len(pairs)} modules from {lora_path} (scaling={scaling})")
+    if skipped:
+        print(f"[LoRA] WARNING skipped {len(skipped)} modules, e.g. {skipped[:5]}")
+    return model
 
 
 def main():
@@ -60,14 +187,13 @@ def main():
 
     model_args = type("ModelArgs", (), {})()
     model_args.model_name_or_path = args.model_dir
-    model_args.version = "qwen_rag_dep"
+    model_args.version = args.version
     model_args.vision_tower = None
     model_args.mm_vision_select_layer = -1
     model_args.mm_vision_select_feature = "patch"
     model_args.pretrain_mm_mlp_adapter = None
     model_args.mm_patch_merge_type = "flat"
     model_args.mm_projector_type = "mlp2x_gelu"
-    model_args.mm_use_im_start_end = False
     model_args.mm_use_im_patch_token = False
     model_args.lora_modules = "q_proj,v_proj"
     model_args.v_init_model = args.v_init_model
@@ -78,6 +204,8 @@ def main():
     model_args.attn_implementation = args.attn_implementation
     model_args.tune_mm_mlp_adapter = False
     model_args.pretrained_ve = non_lora_path
+    # The visual encoder is built on the same device as the LLM.
+    model_args.vision_device = device
 
     data_args = type("DataArgs", (), {})()
     data_args.data_path = args.data_path
@@ -86,12 +214,12 @@ def main():
     data_args.infer_batch_size = args.infer_batch_size
     data_args.infer_num_workers = args.infer_num_workers
     data_args.language = args.language
-    data_args.image_aspect_ratio = "pad"
+    data_args.version = args.version
 
     # Tokenizer
     tokenizer = AutoTokenizer.from_pretrained(
         args.model_dir,
-        model_max_length=2048,
+        model_max_length=args.model_max_length,
         padding_side="right",
         use_fast=False,
         trust_remote_code=True,
@@ -110,6 +238,21 @@ def main():
 
     model = LlavaQwen3ForCausalLM.from_pretrained(args.model_dir, **model_init_kwargs)
 
+    # The checkpoint ships a sampling generation_config (do_sample/temperature/
+    # top_p). Machine translation needs greedy/beam search, so force the
+    # deterministic knobs explicitly instead of relying on the do_sample=False
+    # override (which only triggers a warning).
+    model.generation_config.do_sample = False
+    model.generation_config.temperature = None
+    model.generation_config.top_p = None
+    model.generation_config.top_k = None
+
+    # Optional: merge a LoRA adapter (e.g. the RFT/GRPO adapter) into the base
+    # weights before inference. This mirrors tools/merge_lora.py but happens
+    # in-memory, so no extra ~16GB checkpoint is written to disk.
+    if args.lora_path:
+        model = merge_lora_adapter(model, args.lora_path)
+
     # Vision modules
     model.get_model().initialize_vision_modules(model_args=model_args, fsdp=None)
     model.config.use_flex_visual_encoder = model_args.use_flex_visual_encoder
@@ -117,7 +260,6 @@ def main():
     if vision_tower is not None:
         vision_tower.to(dtype=torch_dtype, device="cpu")
     model.get_model().mm_projector.to(dtype=torch_dtype, device=device)
-    model.config.image_aspect_ratio = data_args.image_aspect_ratio
     model.config.tokenizer_padding_side = tokenizer.padding_side
     model.config.tokenizer_model_max_length = tokenizer.model_max_length
     model.initialize_vision_tokenizer(model_args, tokenizer=tokenizer)
@@ -150,23 +292,55 @@ def main():
     questions = utils.load_dataset_file(args.data_path)
     if isinstance(questions, dict):
         questions = list(questions.values())
+    if args.limit and args.limit > 0:
+        questions = questions[: args.limit]
 
-    if distributed:
-        sharded_indices = list(range(rank, len(questions), world_size))
-        sharded_questions = [questions[i] for i in sharded_indices]
+    print(f"[rank {rank}] world_size={world_size} distributed={distributed} "
+          f"n_questions={len(questions)}", flush=True)
+
+    # Batching strategy.
+    #   length_grouped=1 : sort by video length and give every rank the same
+    #                      slice of each global batch, exactly like the
+    #                      LengthGroupedDistributedBatchSampler used by the RFT
+    #                      evaluation. Keeps the padding pattern identical to
+    #                      the reference run.
+    #   length_grouped=0 : plain sequential batches, one shard per rank.
+    if args.length_grouped:
+        lengths = data.compute_keypoint_lengths(questions, data_args)
+        batches = data.build_length_grouped_batches(
+            questions,
+            batch_size=args.infer_batch_size,
+            world_size=world_size,
+            rank=rank,
+            lengths=lengths,
+        )
+        print(f"[rank {rank}] length-grouped batching: {len(batches)} batches", flush=True)
+        loader = data.create_infer_loader(
+            questions, tokenizer, data_args, batch_size=args.infer_batch_size, batches=batches
+        )
+        batch_indices = batches
     else:
-        sharded_indices = list(range(len(questions)))
-        sharded_questions = questions
-    print(f"[rank {rank}] world_size={world_size} distributed={distributed} n_questions={len(questions)} n_sharded={len(sharded_questions)}", flush=True)
-
-    loader = create_infer_loader(sharded_questions, tokenizer, data_args, batch_size=args.infer_batch_size)
+        if distributed:
+            sharded_indices = list(range(rank, len(questions), world_size))
+        else:
+            sharded_indices = list(range(len(questions)))
+        sharded_questions = [questions[i] for i in sharded_indices]
+        loader = create_infer_loader(
+            sharded_questions, tokenizer, data_args, batch_size=args.infer_batch_size
+        )
+        # Recover the original dataset index of every sample of every batch.
+        batch_indices = []
+        cursor = 0
+        for _ in range(len(loader)):
+            size = len(sharded_indices[cursor : cursor + args.infer_batch_size])
+            batch_indices.append(sharded_indices[cursor : cursor + size])
+            cursor += size
 
     model.config.slt_batch_inference = True
     model.config.tokenizer_padding_side = "left"
 
     local_results = []
-    offset = 0
-    for batch in tqdm(loader, disable=(rank != 0 if distributed else False)):
+    for batch, indices in zip(tqdm(loader, disable=(rank != 0 if distributed else False)), batch_indices):
         input_ids, attention_mask, image_tensor, text_token, image_mask = batch
         with torch.inference_mode():
             output = model.generate(
@@ -183,8 +357,7 @@ def main():
         text_token = text_token.to(device)
         bs = input_ids.shape[0]
         for i in range(bs):
-            local_results.append((sharded_indices[offset + i], output[i, :].detach().cpu(), text_token[i, :].detach().cpu()))
-        offset += bs
+            local_results.append((indices[i], output[i, :].detach().cpu(), text_token[i, :].detach().cpu()))
 
     if distributed:
         import torch.distributed as dist
@@ -246,8 +419,14 @@ def main():
     with open(os.path.join(args.output_dir, "tmp_refs.txt"), "w") as f:
         for r in tgt_refs:
             f.write((r if r is not None else "None") + "\n")
+
+    # Same layout as the RFT result_bleu.txt, so the two can be compared
+    # directly (the reference file lists "test_result" + the metrics dict).
+    split_name = os.path.splitext(os.path.basename(args.data_path))[-1] or "result"
     with open(os.path.join(args.output_dir, "result_bleu.txt"), "w") as f:
-        f.write("Metrics: " + str(metrics) + "\n")
+        f.write(f"{split_name}\n")
+        f.write(str(metrics) + "\n")
+        f.write("\n")
 
     print("Saved artifacts to", args.output_dir)
 

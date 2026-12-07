@@ -1,17 +1,13 @@
 name: PreinCSLNews-SLT-SFT
-type: SFT
 seed: 42
-ac: all
 # CSL_Daily 手语翻译 SFT (基于 CSL_News 预训练权重):
 #   * 基础 LLM: pretrained_models/SLT/qwen3-8b-slt-csl (CSL_News 阶段的 LoRA 已合并进 Qwen3-8B)。
 #   * 视觉侧: Visual_Encoder_flex 对 CSL_Daily 原始骨骼点 (pose_format/*.pkl 字典) 在线编码,
 #     不使用离线抽取的特征; 编码器权重由 --pretrained_ve 指向 CSL_News 的 non_lora_trainables.bin 解析加载。
-#   * feeder_args / feature_size 必须与 CSL_News 阶段一致, 否则 VE 权重无法对齐。
+#   * feeder_args 必须与 CSL_News 阶段一致, 否则 VE 权重无法对齐。
 data:
   max_length: 300
-  data_level: word
   tgt_type: word
-  feature_size: 512   # 必须与 v_init_model(mytran_CSL_News_512) 的 d_model 及 mm_fea_size 一致
   language: zh
   version: CSL_Daily  # 触发 train_llava_news.py 的 pkl 字典读取; 不设则仍读 .npy
   keypoint_path: data/CSL_Daily/pose_format/   # CSL_Daily 原始骨骼点 (.pkl dict {keypoints, scores})
@@ -35,17 +31,9 @@ data:
     - mouth_8
     - face
 training:
-  over_write: true
-  save_feq: 1000
   eval_metrics: bleu
   wandb: online  # online/ offline
-  amp: false
   resume: false    # 断点续训: 设为 true 时从 <output_dir>/last_ckpt 恢复 (需 output_dir 已有 last_ckpt)
-  pretrain: null
-  loss_factor:
-    lm: 1
-    itc: 0
-    ctc: 0
   accumulation: 1
   batch_size: 8
   num_worker: 8
@@ -56,10 +44,7 @@ training:
   betas:
   - 0.9
   - 0.98
-  scheduling: cosin
-  warmup_radio: 0.1
-  warmup_epoch_radio: 0.1
   learning_rate_min: 1.0e-06
   weight_decay: 0
   eps: 1.0e-06
-  scale_embedding: false
+
