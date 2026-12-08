@@ -298,6 +298,10 @@ Inference writes to `--output_dir`:
 - `tmp_pres.txt` / `tmp_refs.txt` — predictions and references
 - `result_bleu.txt` — BLEU / ROUGE metrics
 
+<<<<<<< HEAD
+=======
+
+>>>>>>> c7482a2f9973295866337e8983f69da37489b348
 ## 🙏 Acknowledgements
 
 Thanks to **CoSign** for the powerful sign encoder implementation:
