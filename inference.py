@@ -53,6 +53,14 @@ def parse_args():
     parser.add_argument("--beam_size", type=int, default=5)
     parser.add_argument("--max_new_tokens", type=int, default=80)
     parser.add_argument(
+        "--enable_thinking",
+        type=int,
+        default=0,
+        help="Qwen3 chat-template thinking mode. 0 (default) -> the non-thinking "
+        "prompt ('<think>\\n\\n</think>' is pre-filled), matching the RFT/GRPO stage. "
+        "1 -> the thinking prompt, matching the SFT stage.",
+    )
+    parser.add_argument(
         "--limit",
         type=int,
         default=0,
@@ -158,6 +166,47 @@ def merge_lora_adapter(model, lora_path):
     return model
 
 
+NO_RAG_INSTRUCTION = "<image>\n将视觉信息转换成中文文本。"
+
+
+def resolve_eval_questions(data_path):
+    """Load the evaluation set, falling back to the RAG label file if needed.
+
+    The plain-SLT evaluation set is `llava_style.<split>`, i.e. samples with the
+    instruction "<image>\\n将视觉信息转换成中文文本。". Some checkouts only ship
+    `rag_dep.<split>`; there the plain-SLT prompt is rebuilt from scratch:
+    the reference text is the `text` field and the instruction is replaced by
+    the plain no-retrieval one. The sample order is identical to the one of
+    `llava_style.<split>` (verified against the reference dump).
+    """
+    candidates = [data_path]
+    base, ext = os.path.splitext(data_path)
+    if os.path.basename(base) == "llava_style":
+        candidates.append(base.replace("llava_style", "rag_dep") + ext)
+
+    for candidate in candidates:
+        if not os.path.isfile(candidate):
+            continue
+        questions = utils.load_dataset_file(candidate)
+        if isinstance(questions, dict):
+            questions = list(questions.values())
+
+        first = questions[0]["conversations"][0]["value"]
+        if first.startswith("<image>这是手语视频信息"):
+            # RAG label file -> rebuild the plain-SLT (no retrieval) version.
+            for item in questions:
+                item["conversations"] = [
+                    {"from": "human", "value": NO_RAG_INSTRUCTION},
+                    {"from": "gpt", "value": item.get("text", item["conversations"][1]["value"])},
+                ]
+        return questions, candidate
+
+    raise FileNotFoundError(
+        f"Evaluation file not found. Tried: {candidates}. "
+        "Expected the plain-SLT label file (llava_style.<split>) or the RAG one (rag_dep.<split>)."
+    )
+
+
 def main():
     args = parse_args()
 
@@ -215,6 +264,7 @@ def main():
     data_args.infer_num_workers = args.infer_num_workers
     data_args.language = args.language
     data_args.version = args.version
+    data_args.enable_thinking = bool(args.enable_thinking)
 
     # Tokenizer
     tokenizer = AutoTokenizer.from_pretrained(
@@ -289,12 +339,10 @@ def main():
         model.to(device)
 
     # Data
-    questions = utils.load_dataset_file(args.data_path)
-    if isinstance(questions, dict):
-        questions = list(questions.values())
+    questions, resolved_path = resolve_eval_questions(args.data_path)
+    print(f"[data] loaded {len(questions)} samples from {resolved_path}", flush=True)
     if args.limit and args.limit > 0:
         questions = questions[: args.limit]
-
     print(f"[rank {rank}] world_size={world_size} distributed={distributed} "
           f"n_questions={len(questions)}", flush=True)
 

@@ -16,18 +16,69 @@
   <b>SignRAG</b> — Unified Retrieval-Augmented, Gloss-Free Sign Language Translation<br>
 </p>
 
+<p align="center">
+  <a href="./README.md">🇬🇧 English</a> · <a href="./README_zh.md">🇨🇳 简体中文</a>
+</p>
+
+---
+
+## ⚠️ Release status
+
+> **The full SignRAG system is currently under peer review and is not released yet.**
+> What is open-sourced in this repository is the **baseline (no-retrieval) variant** of the
+> pipeline — the SFT stage and the RFT stage — released **for academic research only**.
+>
+> * The numbers reported below were obtained with the **current, optimized code** in this repository.
+> * Because of the engineering optimizations (length-grouped batching, in-place LoRA merging,
+>   deterministic decoding, the corrected `<think>` handling, etc.), **the released baseline actually
+>   surpasses the numbers originally reported in the paper**.
+> * **The model is being iterated continuously** — further improvements to the baseline and the full
+>   SignRAG system are still in progress, so expect the numbers to keep moving. * The retrieval-augmented
+>   part of SignRAG will be released once the paper goes through review.
+
 ---
 
 ## 🏗️ Framework
 
 ![SignRAG framework](asset/framework.png)
 
+## 📊 Benchmark results (CSL-Daily test set)
+
+The table below compares the released baseline against the state of the art. All numbers are
+on the CSL-Daily **test** set (1176 samples).
+
+`SignRAG-SFT` and `SignRAG-RFT` are the **no-retrieval (baseline)** models released in this
+repository, post-trained on CSL-Daily on top of CSL-News pre-training. `Ext.` indicates whether
+external sign-language datasets are used for pre-training.
+
+| Dataset | Gloss | Method | Venue | Ext. | R-L↑ | B@1↑ | B@2↑ | B@3↑ | B@4↑ |
+|---|---|---|---|---|---|---|---|---|---|
+| CSL-Daily | w/o gloss | GFSLT-VLP | ICCV'23 | ✗ | 36.44 | 39.37 | 24.93 | 16.26 | 11.00 |
+| CSL-Daily | w/o gloss | Sign2GPT | ICLR'24 | ✗ | 42.36 | 41.75 | 28.73 | 20.60 | 15.40 |
+| CSL-Daily | w/o gloss | VAP | ECCV'24 | ✗ | 48.56 | 49.99 | -- | -- | 20.85 |
+| CSL-Daily | w/o gloss | C²RL | TCSVT'25 | ✗ | 48.21 | 49.32 | 36.28 | 27.54 | 21.61 |
+| CSL-Daily | w/o gloss | RVLF | Findings CVPR'26 | ✗ | 55.92 | 54.96 | 42.45 | 33.33 | 26.71 |
+| CSL-Daily | w/o gloss | Uni-Sign | ICLR'25 | ✓ | 56.51 | 55.08 | 42.14 | 32.98 | 26.36 |
+| CSL-Daily | w/o gloss | Geo-Sign | NeurIPS'25 | ✓ | 57.97 | 55.89 | -- | -- | 27.42 |
+| CSL-Daily | w/o gloss | **SignRAG-SFT** (baseline) | this repo | ✓ | 60.20 | 59.05 | 46.76 | 37.77 | 30.98 |
+| CSL-Daily | w/o gloss | **SignRAG-RFT** (baseline) | this repo | ✓ | **62.32** | **61.40** | **49.02** | **39.80** | **32.79** |
+
+Notes:
+
+* `SignRAG-SFT` — the SFT checkpoint (`results/SignRAG_SLT_SFT_Qwen3-8B_CSL_Daily_PreinNews`).
+* `SignRAG-RFT` — the same model after the RFT stage, evaluated with the standalone
+  inference pipeline in this repository
+  (`results/infer_qwen3-8b-sft-csl-daily-pt-news-no-rag/result_bleu.txt`).
+* Because the standalone pipeline is now better optimized than the code used for the original
+  paper run, the released baseline is **stronger than the numbers originally reported in the
+  paper**. The model is under active iteration, so these numbers will keep improving.
+
 ## 📁 Repository layout
 
 ```
 SignRAG/
-├── inference.py            # main inference entry point
-├── data.py                 # dataset + collation
+├── inference.py            # standalone inference entry point
+├── data.py                 # dataset + collation (incl. length-grouped batching)
 ├── utils.py                # metrics helpers
 ├── llava/                  # LLaVA-style multimodal model code
 ├── metrics/                # BLEU / ROUGE implementations
@@ -35,7 +86,7 @@ SignRAG/
 │   ├── sft/                # Stage 1: LoRA SFT (train_llava_news.py -> train_llava.py)
 │   └── rft/                # Stage 2: GRPO RFT (slt_r1.py, trainer/, metrics/)
 ├── tools/
-│   ├── merge_lora.py       # merge the SFT LoRA into the base model
+│   ├── merge_lora.py       # merge a LoRA adapter into the base model
 │   └── zero2.json          # DeepSpeed ZeRO-2
 ├── scripts/
 │   ├── csl_daily/
@@ -48,7 +99,8 @@ SignRAG/
 │   └── openasl/            # (reserved for the OpenASL pipeline)
 ├── requirements.txt        # inference dependencies
 ├── requirements-train.txt  # training dependencies
-└── README.md
+├── README.md               # English
+└── README_zh.md            # 简体中文
 ```
 
 ## 🛠️ Installation
@@ -73,9 +125,9 @@ Python 3.10, PyTorch 2.1 and Transformers 4.51 are recommended.
 | `non_lora_trainables.bin` | Visual encoder, temporal conv, sign embedding & projector |
 | `mytran_CSL_News_512/` | mBART-based visual-encoder init model |
 | `CSL_Daily/pose_format/*.pkl` | Raw skeleton keypoints |
-| `rag_dep.test` | Evaluation labels (gzipped pickle) |
+| `llava_style.test` | Evaluation labels (plain SLT prompt, no retrieval) |
 
-**CSL-Daily pose data** (modified vs. older version) — download directly from
+**CSL-Daily pose data** — download directly from
 [Hugging Face — Uni-Sign](https://huggingface.co/ZechengLi19/Uni-Sign).
 
 ## 🚀 Quick start (4 GPUs)
@@ -84,16 +136,16 @@ Python 3.10, PyTorch 2.1 and Transformers 4.51 are recommended.
 export CUDA_VISIBLE_DEVICES=0,1,2,3
 
 torchrun --nproc_per_node=4 inference.py \
-  --model_dir /path/to/SignRAG-Qwen3-8B-CSL-Daily-PreinNews \
+  --model_dir /path/to/qwen3-8b-sft-csl-daily-pt-news-no-rag \
   --non_lora_trainables /path/to/non_lora_trainables.bin \
   --v_init_model /path/to/mytran_CSL_News_512 \
-  --data_path /path/to/rag_dep.test \
+  --data_path /path/to/llava_style.test \
   --keypoint_path /path/to/CSL_Daily/pose_format \
   --data_version CSL_Daily \
   --language zh \
   --output_dir ./outputs/csl_daily \
   --infer_batch_size 2 \
-  --beam_size 4 \
+  --beam_size 5 \
   --max_new_tokens 80
 ```
 
@@ -104,8 +156,37 @@ bash scripts/csl_daily/run_inference.sh
 ```
 
 > The script defaults to 4 GPUs. Set `NPROC_PER_NODE` / `CUDA_VISIBLE_DEVICES` to change.
+>
+> Useful overrides:
+>
+> | Variable | Meaning |
+> |---|---|
+> | `MODEL_DIR` | Checkpoint to evaluate (default: the merged RFT model) |
+> | `LORA_PATH` | Merge a LoRA adapter on the fly instead of using a pre-merged checkpoint |
+> | `SPLIT` | `test` (default) or `dev` |
+> | `LIMIT` | Evaluate only the first N samples (smoke test) |
+> | `BEAM_SIZE` / `MAX_NEW_TOKENS` | Decoding settings |
+> | `LENGTH_GROUPED` | 1 (default) = length-grouped batching, 0 = plain sequential batches |
+> | `ENABLE_THINKING` | 0 (default) = RFT prompt, 1 = SFT prompt (see below) |
 
-## 🏋️ Training baseline (SFT → merge → RFT)
+### Prompt / thinking mode
+
+The Qwen3 chat template offers two assistant prefixes:
+
+* `ENABLE_THINKING=0` (default) → the assistant turn is pre-filled with an empty
+  `<think>\n\n</think>` block. This is the **RFT** prompt and matches the RFT model.
+* `ENABLE_THINKING=1` → the plain assistant prefix, i.e. the **SFT** prompt.
+
+Use `ENABLE_THINKING=1` when you evaluate the SFT-only checkpoint:
+
+```bash
+MODEL_DIR=pretrained_models/SLT/qwen3-8b-sft-csl-daily-pt-news-1204 \
+ENABLE_THINKING=1 \
+OUTPUT_DIR=results/infer_sft_only \
+bash scripts/csl_daily/run_inference.sh
+```
+
+## 🏋️ Training the baseline (SFT → merge → RFT)
 
 The training code is a two-stage baseline for CSL-Daily. It starts from a CSL-News
 pre-trained model, which is not included in this repository.
@@ -114,13 +195,16 @@ pre-trained model, which is not included in this repository.
 CSL-News PT model (LoRA merged, Qwen3-8B)  +  CSL-News non_lora_trainables.bin
    │  Stage 1: scripts/csl_daily/run_sft.sh   (LoRA SFT on CSL-Daily)
    ▼
-results/SLT_SFT_Qwen3-8B_CSL_Daily_PreinNews/   (adapter_model.safetensors + non_lora_trainables.bin)
-   │  tools/merge_lora.py
+results/SignRAG_SLT_SFT_Qwen3-8B_CSL_Daily_PreinNews/   (adapter_model.safetensors + non_lora_trainables.bin)
+   │  scripts/merge.sh   (merge the SFT adapter -> the *1204 checkpoint)
    ▼
-pretrained_models/SLT/qwen3-8b-sft-csl-daily-pt-news/
+pretrained_models/SLT/qwen3-8b-sft-csl-daily-pt-news-1204/
    │  Stage 2: scripts/csl_daily/run_rft.sh   (GRPO, LoRA r=64, rewards: accuracy + format)
    ▼
-results/SLT-R1-Qwen3-8B-CSL_PreinNews/
+results/SignRAG_SLT-GRPO-Qwen3-8B-CSL_PreinNews/checkpoint/checkpoint-1600/
+   │  scripts/merge.sh   (merge the GRPO adapter -> the final RFT model)
+   ▼
+pretrained_models/SLT/qwen3-8b-sft-csl-daily-pt-news-no-rag/
 ```
 
 ### 1. Install
@@ -147,10 +231,10 @@ Place the files under the repository root. The scripts read these relative paths
 | `data/CSL_Daily/pose_format/*.pkl` | Keypoint dicts `{keypoints, scores}`, one per sample |
 | `data/CSL_Daily/label/llava_style/` | Labels as `<prefix>.train`, `<prefix>.dev`, `<prefix>.test` |
 
-The CSL-News PT stage is not part of this repository. Its `non_lora_trainables.bin` must
-exist at the path above, or point to it with `CSL_NEWS_PT_DIR`.
-
-Keypoints are encoded online by the flex visual encoder. No offline features are needed.
+**Compute requirements:** Experiments typically use 4 GPUs with 48GB of memory. With the 8B
+model as the backbone, V100 (32GB) cards also work; consumer-grade cards with 24GB of memory
+appear to run out of VRAM and fail. A 4B model is planned for a future release, which should
+be trainable on 24GB cards.
 
 ### 3. Stage 1: SFT
 
@@ -161,7 +245,7 @@ bash scripts/csl_daily/run_sft.sh
 - Entry point: `training/sft/train_llava_news.py`, which calls `train_llava.main` with the
   online keypoint pipeline. The config is `scripts/csl_daily/config/config_sft.yaml`.
 - Defaults: 4 GPUs (`GPUS=0,1,2,3`), LoRA `r=16, alpha=32, dropout=0.3`, `bf16`.
-- Output: `results/SLT_SFT_Qwen3-8B_CSL_Daily_PreinNews/`, containing `adapter_model.safetensors`
+- Output: `results/SignRAG_SLT_SFT_Qwen3-8B_CSL_Daily_PreinNews/`, containing `adapter_model.safetensors`
   and `non_lora_trainables.bin`. The run script is also copied into `configs/` in this directory.
 - Override paths or GPUs with environment variables, for example
   `GPUS=0,1 N_GPUS=2 bash scripts/csl_daily/run_sft.sh`. Set `DEBUG_MODE=True` for a 16-sample smoke test.
@@ -169,7 +253,17 @@ bash scripts/csl_daily/run_sft.sh
 ### 4. Merge the SFT LoRA
 
 ```bash
-bash scripts/csl_daily/merge.sh
+bash scripts/merge.sh
+```
+
+The default chain in `scripts/merge.sh` merges the **GRPO** adapter into the `*1204` checkpoint.
+To produce the `*1204` SFT checkpoint itself, override the variables:
+
+```bash
+BASE_MODEL=pretrained_models/SLT/qwen3-8b-slt-csl \
+LORA_MODEL=results/SignRAG_SLT_SFT_Qwen3-8B_CSL_Daily_PreinNews \
+OUTPUT_MODEL=pretrained_models/SLT/qwen3-8b-sft-csl-daily-pt-news-1204 \
+bash scripts/merge.sh
 ```
 
 Equivalently:
@@ -177,8 +271,8 @@ Equivalently:
 ```bash
 python tools/merge_lora.py \
   --base_model_path pretrained_models/SLT/qwen3-8b-slt-csl \
-  --lora_model_path results/SLT_SFT_Qwen3-8B_CSL_Daily_PreinNews \
-  --output_model_path pretrained_models/SLT/qwen3-8b-sft-csl-daily-pt-news
+  --lora_model_path results/SignRAG_SLT_SFT_Qwen3-8B_CSL_Daily_PreinNews \
+  --output_model_path pretrained_models/SLT/qwen3-8b-sft-csl-daily-pt-news-1204
 ```
 
 The RFT stage loads this merged model and also reads the SFT `non_lora_trainables.bin` from the
@@ -195,18 +289,7 @@ bash scripts/csl_daily/run_rft.sh
 - Defaults: 4 GPUs, DeepSpeed ZeRO-2 (`tools/zero2.json`), `num_generations=8`,
   `beta=0.04`, `learning_rate=1e-5`, LoRA `r=64, alpha=128`, 2 epochs, `per_device_train_batch_size=8`,
   `gradient_accumulation_steps=2`.
-- Output: `results/SLT-R1-Qwen3-8B-CSL_PreinNews/`, with BLEU, ROUGE and CIDEr logs. Set
-  `WANDB_DISABLED=true` if you do not use Weights & Biases.
-
-### Notes on the baseline
-
-- The SFT and RFT stages use separate `llava` copies in `training/sft/` and `training/rft/`.
-  Each stage keeps its own imports, so do not merge them.
-- The two stages read keypoints from different folders by default: SFT from
-  `data/CSL_Daily/pose_format/` (`.pkl` dicts) and RFT from `data/CSL_Daily/pose/`. Both are
-  kept as in the baseline. If your keypoints live in one folder only, change `keypoint_path` in
-  `scripts/csl_daily/config/config_sft.yaml` for SFT, and `--keypoint_path` in
-  `scripts/csl_daily/run_rft.sh` for RFT.
+- Output: `results/SignRAG_SLT-GRPO-Qwen3-8B-CSL_PreinNews/`.
 
 ## 📊 Output
 
@@ -214,12 +297,6 @@ Inference writes to `--output_dir`:
 
 - `tmp_pres.txt` / `tmp_refs.txt` — predictions and references
 - `result_bleu.txt` — BLEU / ROUGE metrics
-
-## 📝 Notes
-
-- Inference uses the flex visual encoder; raw keypoints are loaded from `--keypoint_path`.
-- For CSL-Daily, `--data_version CSL_Daily` is required to read `pose_format/*.pkl`.
-- Batch size must stay modest (2–4) because sign sequences have variable length.
 
 ## 🙏 Acknowledgements
 

@@ -90,6 +90,13 @@ MODEL_MAX_LENGTH="${MODEL_MAX_LENGTH:-1024}"
 LENGTH_GROUPED="${LENGTH_GROUPED:-1}"
 # Only evaluate the first N samples (0 = all). Use for a quick smoke test.
 LIMIT="${LIMIT:-0}"
+# Qwen3 chat-template thinking mode.
+#   0 (default): the non-thinking prompt, i.e. the assistant turn is pre-filled
+#       with an empty "<think>\n\n</think>" block. This is what the RFT (GRPO)
+#       stage was trained with, so it is the right setting for the RFT model.
+#   1: the thinking prompt (no pre-filled block). This matches the SFT stage
+#       and should be used when evaluating the SFT-only checkpoint.
+ENABLE_THINKING="${ENABLE_THINKING:-0}"
 
 # ---------------------------------------------------------------------------
 # Sanity checks
@@ -122,6 +129,7 @@ echo "NON_LORA=$NON_LORA"
 echo "LORA_PATH=${LORA_PATH:-<none, already merged offline>}"
 echo "DATA_PATH=$DATA_PATH"
 echo "VERSION=$VERSION"
+echo "ENABLE_THINKING=$ENABLE_THINKING"
 echo "OUTPUT_DIR=$OUTPUT_DIR"
 
 LORA_ARGS=()
@@ -153,6 +161,7 @@ python -m torch.distributed.run \
   --model_max_length "$MODEL_MAX_LENGTH" \
   --length_grouped "$LENGTH_GROUPED" \
   --limit "$LIMIT" \
+  --enable_thinking "$ENABLE_THINKING" \
   --torch_dtype bfloat16
 
 echo "Done. Metrics written to $OUTPUT_DIR/result_bleu.txt"

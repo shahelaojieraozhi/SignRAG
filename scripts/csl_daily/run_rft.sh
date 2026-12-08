@@ -64,7 +64,7 @@ CUDA_VISIBLE_DEVICES="$GPUS" \
     python -m torch.distributed.launch \
     --nproc_per_node="$N_GPUS" --use-env --master_port "$PORT" \
     training/rft/slt_r1.py \
-    --language zh --version qwen --mode test \
+    --language zh --version qwen --mode train \
     --model_name_or_path "$MERGED_SFT_MODEL" \
     --v_init_model "$PRETRAINED_DIR/mytran_CSL_News_512" \
     --slt_pre_train "$SFT_DIR" \

@@ -139,13 +139,22 @@ class CustomDatasetInfer(Dataset):
             data_path_prefix=getattr(data_args, "data_path", None),
             keypoint_path=getattr(data_args, "keypoint_path", None),
         )
+        # Qwen3 chat template: enable_thinking=False prepends an *empty*
+        # "<think>\n\n</think>" block to the assistant turn, enable_thinking=True
+        # leaves it out. The RFT (GRPO) stage and the standalone inference use
+        # the non-thinking prompt; the SFT stage was trained with the thinking
+        # prompt, so the flag has to be selectable to evaluate both fairly.
+        self.enable_thinking = bool(getattr(data_args, "enable_thinking", False))
 
     def __getitem__(self, index):
         line = self.questions[index]
         instr = line["conversations"][0]["value"]
         messages = [{"role": "system", "content": self.system_content}, {"role": "user", "content": instr}]
         prompt = conversation_lib.apply_qwen_chat_template(
-            self.tokenizer, messages, add_generation_prompt=True, enable_thinking=False
+            self.tokenizer,
+            messages,
+            add_generation_prompt=True,
+            enable_thinking=self.enable_thinking,
         )
 
         src_sample = self.kpt_loader.load(line)
