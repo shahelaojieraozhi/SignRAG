@@ -298,14 +298,9 @@ Inference writes to `--output_dir`:
 - `tmp_pres.txt` / `tmp_refs.txt` — predictions and references
 - `result_bleu.txt` — BLEU / ROUGE metrics
 
-<<<<<<< HEAD
-=======
-
->>>>>>> c7482a2f9973295866337e8983f69da37489b348
 ## 🙏 Acknowledgements
 
-Thanks to **CoSign** for the powerful sign encoder implementation:
-[CoSign paper (ICCV 2023)](https://openaccess.thecvf.com/content/ICCV2023/papers/Jiao_CoSign_Exploring_Co-occurrence_Signals_in_Skeleton-based_Continuous_Sign_Language_Recognition_ICCV_2023_paper.pdf)
+Thanks to **CoSign** for the powerful sign encoder implementation: [CoSign paper (ICCV 2023)](https://openaccess.thecvf.com/content/ICCV2023/papers/Jiao_CoSign_Exploring_Co-occurrence_Signals_in_Skeleton-based_Continuous_Sign_Language_Recognition_ICCV_2023_paper.pdf)
 
 ## 📚 References
 
