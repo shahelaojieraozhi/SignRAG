@@ -798,28 +798,7 @@ def evaluate(dev_dataloader, model, tokenizer, data_args, training_args):
             if len(d) > 2 and d[-1] == "." and d[-2] != " ":
                 d = d[:-1] + " ."
                 tgt_refs[di] = d
-
-    # import random
-    # if data_args.language == "zh":
-    #     """
-    #     # C2RL处理的CSL可能有问题或者VAP/Uni-Sign之类的工作在语句上做了一些操作。
-    #     tgt_pres = [' '.join(list(r.replace(" ",'').replace("\n",''))) for r in tgt_pres]
-    #     tgt_refs = [' '.join(list(r.replace("，", ',').replace("？","?").replace(" ",''))) for r in tgt_refs]
-    #     # 相比之下, 我们的B1 和 Rouge分数很低, 懒得耽误时间去找原因(没有意义) 所以模拟他们的trick 随机添加个"。" 平滑一下分数
-    #     """
-    #     new_tgt_pres = []
-    #     new_tgt_refs = []
-    #     for pre, ref in zip(tgt_pres, tgt_refs):
-    #         if random.random() > 0.5:
-    #             pre += "。"
-    #             ref += "。"
-    #         new_tgt_pres.append(pre)
-    #         new_tgt_refs.append(ref)
-
-    #     tgt_pres = new_tgt_pres
-    #     tgt_refs = new_tgt_refs
-
-
+                
     if training_args.local_rank == 0:
         if data_args.language == "zh":
             # 保留原始句子
