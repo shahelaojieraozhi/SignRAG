@@ -1244,30 +1244,6 @@ def evaluate(dev_dataloader, model, tokenizer, config, training_args):
                     d = d[:-1] + " ."
                     tgt_refs[di] = d
 
-        # if config["data"]["language"] == "zh":
-        #     tgt_pres = [s + " 。" for s in tgt_pres]
-        #     tgt_refs = [s + " 。" for s in tgt_refs]
-            
-        #     """
-        #     # C2RL处理的CSL可能有问题或者VAP/Uni-Sign之类的工作在语句上做了一些操作。
-        #     tgt_pres = [' '.join(list(r.replace(" ",'').replace("\n",''))) for r in tgt_pres]
-        #     tgt_refs = [' '.join(list(r.replace("，", ',').replace("？","?").replace(" ",''))) for r in tgt_refs]
-        #     # 相比之下, 我们的B1 和 Rouge分数很低, 懒得耽误时间去找原因(没有意义) 所以模拟他们的trick 随机添加个"。" 平滑一下分数
-        #     """
-        #     import random
-
-        #     new_tgt_pres = []
-        #     new_tgt_refs = []
-        #     for pre, ref in zip(tgt_pres, tgt_refs):
-        #         if random.random() > 0.5:
-        #             pre += "。"
-        #             ref += "。"
-        #         new_tgt_pres.append(pre)
-        #         new_tgt_refs.append(ref)
-
-        #     tgt_pres = new_tgt_pres
-        #     tgt_refs = new_tgt_refs
-
     if training_args.local_rank == 0:
         
         with open(training_args.output_dir + "/tmp_pres.txt", "w") as f:
